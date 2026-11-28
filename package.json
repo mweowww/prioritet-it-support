@@ -8,6 +8,7 @@
   },
   "scripts": {
     "technician": "node scripts/add-technician.js",
+    "admin": "node scripts/add-technician.js --admin",
     "start": "node --env-file-if-exists=.env server.js"
   },
   "dependencies": {

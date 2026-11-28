@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { db, initialize, catalogs } from './db.js';
-import { authPage, dashboard, ticketPage } from './views.js';
+import { authPage, dashboard, ticketPage, roles, layout, esc } from './views.js';
 
 import { showQueue, ticketWorkflow, queueRevision } from './workflow.js';
 
@@ -78,7 +78,15 @@ async function handle(req, res) {
     return send(200, await queueRevision(),'text/plain; charset=utf-8');
   }
   if (!post && path === '/') {
-    if (!user) return send(200, authPage(false));
+    if (!user) {
+      const role = endpoint.searchParams.get('role');
+      return send(200, authPage(false, '', '', Object.hasOwn(roles, role) ? role : 'teacher'));
+    }
+    if (user.role === 'admin') {
+      const stats = await db.query('SELECT s.name, count(t.id) AS total FROM statuses s LEFT JOIN tickets t ON t.status=s.name GROUP BY s.name,s.sort_order ORDER BY s.sort_order,s.name');
+      const items = stats.rows.map(row => `<dt>${esc(row.name)}</dt><dd>${row.total}</dd>`).join('');
+      return send(200, layout('Обзор заявок', `<p class="overline">Кабинет главного администратора</p><h1>Обзор заявок</h1><section class="card facts"><h2>По статусам</h2><dl>${items}</dl></section>`, user));
+    }
     if (user.role === 'technician') return send(200, await showQueue(user,endpoint.searchParams));
     const tickets = await db.query('SELECT * FROM tickets WHERE staff_id=$1 ORDER BY id DESC', [user.id]);
     return send(200, dashboard(user, tickets.rows, endpoint.searchParams.get('created')));
@@ -86,11 +94,12 @@ async function handle(req, res) {
   const ticket = /^\/tickets\/([1-9]\d{0,9})$/.exec(path);
   if (ticket && Number(ticket[1]) <= 2147483647) {
     if (!user) return redirect('/');
+    if (user.role === 'admin') return send(403,'Недостаточно прав');
     const form = post ? await fields(req) : null;
     if (post && !form) return send(400,'Не удалось прочитать форму.');
     return ticketWorkflow({id:ticket[1],user,post,form,send,redirect});
   }
-  if (user?.role === 'technician' && ['/tickets','/tickets/new'].includes(path)) return redirect('/');
+  if (user && user.role !== 'teacher' && ['/tickets','/tickets/new'].includes(path)) return redirect('/');
   if (!post && path === '/register') return user ? redirect('/') : send(200, authPage(true));
   if (!post && path === '/tickets/new') return user ? send(200, ticketPage(user, await catalogs())) : redirect('/');
   if (!post || !['/register','/login','/logout','/tickets'].includes(path)) return send(404, 'Страница не найдена');
@@ -116,11 +125,13 @@ async function handle(req, res) {
   }
   if (user) return redirect('/');
   const register = path === '/register';
+  const role = form.role ?? 'teacher';
+  if (!Object.hasOwn(roles, role) || (register && role !== 'teacher')) return send(422, 'Недопустимая должность.');
   const rawLogin = form.login?.trim() || '';
   const login = normalizeLogin(rawLogin);
   const password = form.password || '';
   if (!login || !password || password.length > 128 || (register && password.length < 10)) {
-    return send(422, authPage(register, 'Введите рабочую почту или телефон с кодом страны и пароль' + (register ? ' длиной от 10 до 128 символов.' : '.'), rawLogin));
+    return send(422, authPage(register, 'Введите рабочую почту или телефон с кодом страны и пароль' + (register ? ' длиной от 10 до 128 символов.' : '.'), rawLogin, role));
   }
   let id;
   if (register) {
@@ -132,7 +143,7 @@ async function handle(req, res) {
   } else {
     const record = (await db.query('SELECT * FROM staff WHERE login=$1',[login])).rows[0];
     const hash = await deriveKey(password, record?.salt || 'local-fallback', 64);
-    if (!record || !timingSafeEqual(hash, Buffer.from(record.password_hash, 'hex'))) return send(401, authPage(false, 'Проверьте логин и пароль.', rawLogin));
+    if (!record || (form.role !== undefined && record.role !== role) || !timingSafeEqual(hash, Buffer.from(record.password_hash, 'hex'))) return send(401, authPage(false, 'Проверьте должность, логин и пароль.', rawLogin, role));
     id = record.id;
   }
   const token = randomBytes(32).toString('hex');

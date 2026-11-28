@@ -14,11 +14,13 @@ export async function queueRevision() {
 export async function showQueue(user, params) {
   const revision = await queueRevision();
   const filter = Object.fromEntries(['status','priority','category','place','author','q'].map(key => [key, (params.get(key) || '').trim()]));
+  filter.scope = params.get('scope') || '';
   const result = await db.query(`SELECT ${ticketFields} ${ticketSource}
     WHERE ($1='' OR t.status=$1) AND ($2='' OR t.priority=$2) AND ($3='' OR t.category=$3)
       AND strpos(lower(t.location),lower($4))>0 AND strpos(lower(author.login),lower($5))>0
       AND strpos(lower(concat_ws(' ',t.id,t.subject,t.description)),lower($6))>0
-    ORDER BY t.id DESC`, Object.values(filter));
+      AND ($7 <> 'mine' OR t.assignee_id=$8) AND ($7 <> 'free' OR t.assignee_id IS NULL)
+    ORDER BY t.id DESC`, [...Object.values(filter),user.id]);
   return queuePage(user,result.rows,filter,revision,await catalogs());
 }
 
@@ -38,6 +40,17 @@ export async function ticketWorkflow({id, user, post, form, send, redirect}) {
     return send(code,detailPage(user,rows[0],notes.rows,tech ? await technicians() : [],message,lists,history.rows));
   }
   if (!post) return show();
+  if (form.action === 'claim') {
+    if (!tech) return send(403,'Недостаточно прав');
+    // В одной команде фиксируем автора истории и проверяем, свободна ли актуальная версия.
+    const result = await db.query(`WITH actor AS MATERIALIZED (
+      SELECT set_config('prioritet.actor_id',$2::text,true)
+    ) UPDATE tickets SET assignee_id=$2::text::integer, status='В работе', version=version+1
+      FROM actor WHERE id=$1 AND version::text=$3 AND assignee_id IS NULL AND status='Новая'`,
+      [id,String(user.id),form.version]);
+    if (!result.rowCount) return show(409,'Заявка уже изменилась. Проверьте статус и исполнителя.');
+    return redirect('/tickets/'+id);
+  }
   const comment=(form.comment || '').trim();
   const internal=(form.internal || '').trim();
   if (!tech && ['internal','status','assignee','priority'].some(k=>Object.hasOwn(form,k))) return send(403,'Недостаточно прав');

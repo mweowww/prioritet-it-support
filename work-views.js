@@ -9,6 +9,13 @@ function select(label,name,choices,current,empty) {
   return `<label>${label}<select name="${name}">${empty ? `<option value="">${empty}</option>` : ''}${options.join('')}</select></label>`;
 }
 
+function claimButton(ticket) {
+  if (ticket.status !== 'Новая' || ticket.assignee_id != null) return '';
+  return `<form class="claim" method="post" action="/tickets/${ticket.id}">
+    <input type="hidden" name="version" value="${ticket.version}">
+    <button name="action" value="claim">Принять в работу</button></form>`;
+}
+
 export function queuePage(user,rows,f,revision,{categories,priorities,statuses}) {
   const cards = rows.map(t => {
     const overdue = !['Решена','Отклонена'].includes(t.status) && Date.now()-t.created_at.getTime()>=86400000;
@@ -17,12 +24,13 @@ export function queuePage(user,rows,f,revision,{categories,priorities,statuses})
     <h2><a href="/tickets/${t.id}">${esc(t.subject)}</a></h2>
     <div class="badges"><span class="status" data-status="${esc(t.status)}">${esc(t.status)}</span><span class="priority level-${level}">${esc(t.priority)} приоритет</span>
     ${overdue ? '<strong class="late">Открыта больше суток</strong>' : ''}</div>
-    <p>${esc(t.author)} · ${esc(t.assignee || 'Исполнитель не назначен')}</p></article>`;
+    <p>${esc(t.author)} · ${esc(t.assignee || 'Исполнитель не назначен')}</p>${claimButton(t)}</article>`;
   }).join('');
-  return layout('Очередь заявок',`<p class="overline">Кабинет исполнителя</p><h1>Очередь заявок</h1>
+  return layout('Очередь заявок',`<p class="overline">Кабинет системного администратора</p><h1>Очередь заявок</h1>
     <form class="card fields" method="get" action="/">
     <label>Поиск по заявкам<input type="search" name="q" value="${esc(f.q)}" placeholder="Номер, тема или описание"></label>
-    <div class="filter-grid">${select('Статус','status',statuses,f.status,'Все статусы')}
+    <div class="filter-grid">${select('Назначение','scope',[['mine','Назначены мне'],['free','Без исполнителя']],f.scope,'Все заявки')}
+    ${select('Статус','status',statuses,f.status,'Все статусы')}
     ${select('Приоритет','priority',priorities,f.priority,'Все приоритеты')}
     ${select('Категория','category',categories,f.category,'Все категории')}
     <label>Кабинет или место<input name="place" value="${esc(f.place)}"></label>
@@ -55,6 +63,8 @@ export function detailPage(user,t,comments,team,message,{statuses,priorities},hi
     ${select('Исполнитель','assignee',team.map(s=>[s.id,s.login + (s.id===user.id ? ' (я)' : '')]),t.assignee_id,'Не назначен')}` : '';
   return layout('Заявка № '+t.id,`<a href="/">${tech ? 'Очередь заявок' : 'Мои заявки'}</a>
     <p class="overline">Заявка № ${t.id} · ${esc(t.status)}</p><h1 class="subject">${esc(t.subject)}</h1>
+    ${tech ? claimButton(t) : ''}
+    ${message ? `<p role="alert" class="error">${esc(message)}</p>` : ''}
     <section class="card facts"><h2>Об обращении</h2><dl><dt>Автор</dt><dd>${esc(t.author)}</dd><dt>Создана</dt><dd>${date(t.created_at)}</dd>
     <dt>Категория и приоритет</dt><dd>${esc(t.category)} · ${esc(t.priority)}</dd>
     <dt>Местоположение</dt><dd>${esc(t.department)} · ${esc(t.location)}</dd>
@@ -62,7 +72,6 @@ export function detailPage(user,t,comments,team,message,{statuses,priorities},hi
     <details class="card timeline"><summary>История заявки <span>${history.length}</span></summary><ol>${historyList(history)}</ol></details>
     <section class="card conversation"><h2>Переписка</h2>${notes ? `<ol>${notes}</ol>` : '<p>Сообщений пока нет.</p>'}
     <form method="post" action="/tickets/${t.id}" class="fields">
-    ${message ? `<p role="alert" class="error">${esc(message)}</p>` : ''}
     <input type="hidden" name="version" value="${t.version}">${controls}
     <label>${tech ? 'Ответ педагогу' : 'Сообщение исполнителю'}<textarea rows="3" name="comment" maxlength="4000" ${tech ? '' : 'required'}></textarea></label>
     ${tech ? '<label>Внутренняя заметка для ИТ-службы<textarea rows="2" name="internal" maxlength="4000"></textarea></label>' : ''}

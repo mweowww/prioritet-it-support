@@ -64,6 +64,12 @@ export async function initialize() {
       await client.query(sql);
       await client.query('INSERT INTO schema_migrations(version) VALUES (1)');
     }
+    const rolesMigration = await client.query('SELECT version FROM schema_migrations WHERE version=2');
+    if (!rolesMigration.rowCount) {
+      await client.query(`ALTER TABLE staff DROP CONSTRAINT staff_role_check,
+        ADD CONSTRAINT staff_role_check CHECK (role IN ('teacher','technician','admin'));
+        INSERT INTO schema_migrations(version) VALUES (2)`);
+    }
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

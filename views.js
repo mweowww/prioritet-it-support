@@ -11,16 +11,21 @@ export function layout(title, content, user) {
   return page.replace(/{{(title|account|content)}}/g, (_, name) => slots[name]);
 }
 
-export function authPage(register, message = '', login = '') {
+export const roles = {teacher: 'Преподаватель', technician: 'Системный администратор', admin: 'Главный администратор'};
+
+export function authPage(register, message = '', login = '', role = 'teacher') {
+  const choices = Object.entries(roles).map(([key, label]) =>
+    `<a href="/?role=${key}" ${role === key ? 'aria-current="page"' : ''}>${label}</a>`).join('');
   const title = register ? 'Регистрация педагога' : 'Вход в кабинет';
   return layout(title, `<div class="auth"><div class="intro"><h1>Единая служба<br>ИТ-поддержки</h1><p>Войдите, чтобы подать заявку или продолжить работу с обращениями.</p><div class="fold" aria-hidden="true"></div></div>
-  <section class="card"><h2>${title}</h2>${errorText(message)}
+  <section class="card"><h2>${title}</h2>${register ? '' : `<nav class="roles" aria-label="Выбор должности">${choices}</nav>`}${errorText(message)}
   <form class="fields" method="post" action="${register ? '/register' : '/login'}">
+  <input type="hidden" name="role" value="${esc(role)}">
   <label>Рабочая почта или телефон<input name="login" autocomplete="username" maxlength="254" required value="${esc(login)}"></label>
   <label>Пароль<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" ${register ? 'minlength="10"' : ''} maxlength="128" required></label>
   ${register ? '<small>Используйте не менее 10 символов.</small>' : ''}
   <button>${register ? 'Создать аккаунт' : 'Войти'}</button></form>
-  <a class="switch" href="${register ? '/' : '/register'}">${register ? 'Уже есть аккаунт? Войти' : 'Зарегистрироваться'}</a></section></div>`);
+  ${role === 'teacher' ? `<a class="switch" href="${register ? '/' : '/register'}">${register ? 'Уже есть аккаунт? Войти' : 'Регистрация преподавателя'}</a>` : '<p>Для входа используйте учётную запись, выданную ИТ-службой.</p>'}</section></div>`);
 }
 
 export function dashboard(user, tickets, created) {

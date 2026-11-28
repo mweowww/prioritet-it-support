@@ -76,3 +76,9 @@ button:hover, .button:hover { background: #522274; }
   .landing { min-height: auto; }
   .landing .fold { margin-top: 2rem; }
 }
+
+.roles { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1.4rem; }
+.roles a { display: inline-block; padding: .45rem .65rem; border: 1px solid var(--line); border-radius: .5rem; font-size: .92rem; text-decoration: none; background: white; color: var(--purple); }
+.roles a:hover { border-color: var(--purple); text-decoration: underline; }
+.roles a[aria-current="page"] { color: white; background: var(--purple); border-color: var(--purple); font-weight: 650; }
+.landing-roles { margin-top: 1.5rem; }

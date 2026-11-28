@@ -74,3 +74,5 @@ dd { margin: 0 0 .8rem; white-space: pre-wrap; }
   .facts dl { display: block; }
   .facts dd { margin-bottom: .8rem; }
 }
+
+.claim { margin: 1rem 0; }
