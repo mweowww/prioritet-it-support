@@ -1,6 +1,6 @@
 .auth { display: grid; grid-template-columns: 1.14fr 1fr; gap: clamp(1rem, 2vw, 2rem); align-items: stretch; }
 .auth .intro { display: flex; flex-direction: column; justify-content: flex-start; }
-.auth .fold { flex: 1; min-height: 8rem; }
+.auth .ribbons { margin-top: auto; }
 .card, .ticket, .empty {
   background: #fff; border: 1px solid var(--line); border-radius: 1rem;
   padding: clamp(1.15rem, 3.5vw, 2.5rem); box-shadow: 0 .45rem 1.3rem #38204406;
@@ -70,7 +70,7 @@ dd { margin: 0 0 .8rem; white-space: pre-wrap; }
 @media (max-width: 46rem) {
   .auth, .pair { grid-template-columns: 1fr; }
   .auth .intro { padding: 1.5rem; }
-  .auth .fold { flex: none; min-height: 0; height: 4rem; }
+  .auth .ribbons { margin: 1rem -1.5rem -.75rem; }
   .facts dl { display: block; }
   .facts dd { margin-bottom: .8rem; }
 }

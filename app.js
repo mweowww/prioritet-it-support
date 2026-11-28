@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { db, initialize, catalogs } from './db.js';
+import { db, initialize, catalogs, localDatabase } from './db.js';
 import { authPage, dashboard, ticketPage, roles, layout, esc } from './views.js';
 
 import { showQueue, ticketWorkflow, queueRevision } from './workflow.js';
@@ -61,6 +61,8 @@ async function handle(req, res) {
   const host = req.headers.host;
   const allowedHosts = publicOrigin ? [publicOrigin.host] : [`127.0.0.1:${port}`, `localhost:${port}`];
   if (!allowedHosts.includes(host)) return send(403, 'Адрес недоступен');
+  const localStaffSignup = !publicOrigin && localDatabase &&
+    ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
   const post = req.method === 'POST';
   if (post && req.headers.origin !== (publicOrigin?.origin ?? `http://${host}`)) return send(403, 'Обновите страницу и повторите отправку.');
   if (!post && !['GET', 'HEAD'].includes(req.method)) return send(405, 'Метод недоступен');
@@ -100,7 +102,15 @@ async function handle(req, res) {
     return ticketWorkflow({id:ticket[1],user,post,form,send,redirect});
   }
   if (user && user.role !== 'teacher' && ['/tickets','/tickets/new'].includes(path)) return redirect('/');
-  if (!post && path === '/register') return user ? redirect('/') : send(200, authPage(true));
+  if (!post && path === '/register') {
+    if (user) return redirect('/');
+    const role = endpoint.searchParams.get('role') ?? 'teacher';
+    if (!Object.hasOwn(roles, role)) return send(422, 'Недопустимая должность.');
+    if (role !== 'teacher' && !localStaffSignup) {
+      return send(200, layout('Регистрация', `<section class="card"><h1>${roles[role]}</h1><p>Для регистрации обратитесь в ИТ-службу центра.</p><a class="switch" href="/?role=${role}">Уже есть аккаунт? Войти</a></section>`));
+    }
+    return send(200, authPage(true, '', '', role));
+  }
   if (!post && path === '/tickets/new') return user ? send(200, ticketPage(user, await catalogs())) : redirect('/');
   if (!post || !['/register','/login','/logout','/tickets'].includes(path)) return send(404, 'Страница не найдена');
   const form = await fields(req);
@@ -126,7 +136,7 @@ async function handle(req, res) {
   if (user) return redirect('/');
   const register = path === '/register';
   const role = form.role ?? 'teacher';
-  if (!Object.hasOwn(roles, role) || (register && role !== 'teacher')) return send(422, 'Недопустимая должность.');
+  if (!Object.hasOwn(roles, role) || (register && role !== 'teacher' && !localStaffSignup)) return send(422, 'Недопустимая должность.');
   const rawLogin = form.login?.trim() || '';
   const login = normalizeLogin(rawLogin);
   const password = form.password || '';
@@ -137,8 +147,8 @@ async function handle(req, res) {
   if (register) {
     const salt = randomBytes(16).toString('hex');
     const hash = await deriveKey(password, salt, 64);
-    const result = await db.query('INSERT INTO staff(login,salt,password_hash) VALUES($1,$2,$3) ON CONFLICT(login) DO NOTHING RETURNING id', [login,salt,hash.toString('hex')]);
-    if (!result.rowCount) return send(409, authPage(true, 'Этот аккаунт уже зарегистрирован. Перейдите ко входу.', rawLogin));
+    const result = await db.query('INSERT INTO staff(login,salt,password_hash,role) VALUES($1,$2,$3,$4) ON CONFLICT(login) DO NOTHING RETURNING id', [login,salt,hash.toString('hex'),role]);
+    if (!result.rowCount) return send(409, authPage(true, 'Этот аккаунт уже зарегистрирован. Перейдите ко входу.', rawLogin, role));
     id = result.rows[0].id;
   } else {
     const record = (await db.query('SELECT * FROM staff WHERE login=$1',[login])).rows[0];

@@ -10,6 +10,7 @@ if (!connectionString && existsSync(envFile)) {
 if (!connectionString) {
   throw new Error('Подготовьте PostgreSQL по инструкции в README.md (DATABASE_URL в .env).');
 }
+export const localDatabase = ['localhost','127.0.0.1','[::1]'].includes(new URL(connectionString).hostname);
 export const db = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
 export async function initialize() {
   const client = await db.connect();

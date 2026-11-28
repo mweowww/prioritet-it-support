@@ -16,8 +16,9 @@ export const roles = {teacher: 'Преподаватель', technician: 'Сис
 export function authPage(register, message = '', login = '', role = 'teacher') {
   const choices = Object.entries(roles).map(([key, label]) =>
     `<a href="/?role=${key}" ${role === key ? 'aria-current="page"' : ''}>${label}</a>`).join('');
-  const title = register ? 'Регистрация педагога' : 'Вход в кабинет';
-  return layout(title, `<div class="auth"><div class="intro"><h1>Единая служба<br>ИТ-поддержки</h1><p>Войдите, чтобы подать заявку или продолжить работу с обращениями.</p><div class="fold" aria-hidden="true"></div></div>
+  const titles = {teacher: 'Регистрация преподавателя', technician: 'Регистрация системного администратора', admin: 'Регистрация главного администратора'};
+  const title = register ? titles[role] : 'Вход в кабинет';
+  return layout(title, `<div class="auth"><div class="intro"><h1>Единая служба<br>ИТ-поддержки</h1><p>Войдите, чтобы подать заявку или продолжить работу с обращениями.</p><div class="ribbons" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
   <section class="card"><h2>${title}</h2>${register ? '' : `<nav class="roles" aria-label="Выбор должности">${choices}</nav>`}${errorText(message)}
   <form class="fields" method="post" action="${register ? '/register' : '/login'}">
   <input type="hidden" name="role" value="${esc(role)}">
@@ -25,7 +26,7 @@ export function authPage(register, message = '', login = '', role = 'teacher') {
   <label>Пароль<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" ${register ? 'minlength="10"' : ''} maxlength="128" required></label>
   ${register ? '<small>Используйте не менее 10 символов.</small>' : ''}
   <button>${register ? 'Создать аккаунт' : 'Войти'}</button></form>
-  ${role === 'teacher' ? `<a class="switch" href="${register ? '/' : '/register'}">${register ? 'Уже есть аккаунт? Войти' : 'Регистрация преподавателя'}</a>` : '<p>Для входа используйте учётную запись, выданную ИТ-службой.</p>'}</section></div>`);
+  <a class="switch" href="${register ? '/' : '/register'}?role=${role}">${register ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться'}</a></section></div>`);
 }
 
 export function dashboard(user, tickets, created) {

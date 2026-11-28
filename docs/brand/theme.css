@@ -34,25 +34,32 @@ button:hover, .button:hover { background: #522274; }
 :focus-visible { outline: 3px solid #894bac; outline-offset: 3px; }
 .intro {
   position: relative; isolation: isolate; overflow: hidden; border-radius: 1.2rem;
-  padding: clamp(1.5rem, 4vw, 3.6rem); color: white; background: var(--plum);
+  padding: clamp(1.5rem, 4vw, 3.6rem); color: var(--ink); background: white; border: 1px solid var(--line);
 }
 .intro h1 { margin: 0; font-size: clamp(2.35rem,4.55vw,4.25rem); font-weight: 680; }
-.intro p { max-width: 31rem; margin: 1.25rem 0 0; color: #f0e3ef; line-height: 1.6; }
-.fold {
-  position: relative; height: clamp(6rem,12vw,10rem);
-  margin: 2.1rem -4rem -4rem 14%; transform: skewY(-8deg);
+.intro p { max-width: 31rem; margin: 1.25rem 0 0; color: var(--muted); line-height: 1.6; }
+.ribbons {
+  position: relative; overflow: hidden; height: clamp(5rem, 14vw, 11rem);
+  margin: 1.5rem calc(-1 * clamp(1.5rem, 4vw, 3.6rem)) -1rem;
+  pointer-events: none;
 }
-.fold::before, .fold::after {
-  content: ""; position: absolute; inset: 0; transform-origin: left center;
-  background: repeating-linear-gradient(90deg, #ff8357 0%, #ffb278 8.3%, #e76b42 8.4%, #b34836 16.66%);
-  clip-path: polygon(0 100%, 0 68%, 8.3% 50%, 16.66% 60%, 25% 42%, 33.33% 52%, 41.66% 34%, 50% 44%, 58.33% 26%, 66.66% 36%, 75% 18%, 83.33% 28%, 91.66% 10%, 100% 20%, 100% 100%);
+.ribbons i {
+  --tilt: 2deg; --delay: -2s; --color: #bad523;
+  position: absolute; inset: 23% -28% 19%; border: clamp(3px,.55vw,7px) solid var(--color);
+  border-radius: 50%; transform: rotate(var(--tilt));
+  animation: ribbon-drift 7s ease-in-out var(--delay) infinite alternate;
 }
-.fold::before { transform: translate(-9%,-14%); filter: saturate(.75); opacity: .58; }
+.ribbons i:nth-child(2) { --tilt: -3deg; --delay: -5s; --color: #f19219; }
+.ribbons i:nth-child(3) { --tilt: 4deg; --delay: -3s; --color: #ef6654; }
+.ribbons i:nth-child(4) { --tilt: -2deg; --delay: -1s; --color: #51a247; }
+.ribbons i:nth-child(5) { --tilt: 1deg; --delay: -6s; --color: #91327b; }
+@keyframes ribbon-drift {
+  from { transform: translate(-5%, -9%) rotate(calc(var(--tilt) - 3deg)) scaleY(.85); }
+  to { transform: translate(5%, 9%) rotate(calc(var(--tilt) + 3deg)) scaleY(1.12); }
+}
+@media (prefers-reduced-motion: reduce) { .ribbons i { animation: none; } }
 .landing { min-height: 28rem; padding: clamp(1.65rem,5vw,4.5rem); }
 .landing p { max-width: 32rem; }
-.landing .button { margin-top: 1.8rem; background: #fff; color: var(--plum); }
-.landing .button:hover { background: #fff0e7; }
-.landing .fold { margin-left: 30%; }
 .splash {
   position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none;
   border: 0; padding: 1rem; background: var(--paper); color: var(--ink);
@@ -72,9 +79,7 @@ button:hover, .button:hover { background: #522274; }
   .bar { min-height: 4rem; }
   .brand img { width: 2rem; height: auto; }
   .intro h1 { font-size: clamp(2.1rem,8vw,3rem); }
-  .fold { height: 5.5rem; margin: .25rem -2rem -2rem 38%; }
   .landing { min-height: auto; }
-  .landing .fold { margin-top: 2rem; }
 }
 
 .roles { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1.4rem; }
