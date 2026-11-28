@@ -76,3 +76,5 @@ dd { margin: 0 0 .8rem; white-space: pre-wrap; }
 }
 
 .claim { margin: 1rem 0; }
+
+.filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; }

@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { db, initialize, catalogs, localDatabase } from './db.js';
-import { authPage, dashboard, ticketPage, roles, layout, esc } from './views.js';
+import { authPage, dashboard, ticketPage, roles, layout } from './views.js';
 
+import { adminHome, teamProfile } from './admin.js';
 import { showQueue, ticketWorkflow, queueRevision } from './workflow.js';
 
 const configuredOrigin = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL;
@@ -73,10 +74,22 @@ async function handle(req, res) {
   if (!post && path === '/style.css') return send(200, css, 'text/css; charset=utf-8');
   if (!post && path === '/queue.js') return send(200,queueScript,'text/javascript; charset=utf-8');
   const key = /(?:^|;\s*)session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
-  const user = key && (await db.query('SELECT s.id, s.login, s.role FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now()', [digest(key)])).rows[0];
+  const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
 
+  const profile = /^\/team\/([1-9]\d{0,9})$/.exec(path);
+  if (profile && Number(profile[1]) <= 2147483647) {
+    if (user?.role !== 'admin') return send(403,'Недостаточно прав');
+    const form = post ? await fields(req) : null;
+    if (post && !form) return send(400,'Не удалось прочитать форму');
+    return teamProfile({id:profile[1],user,post,form,send,redirect});
+  }
+  if (!post && path === '/profile/state') {
+    if (user?.role !== 'technician') return send(403,'Недостаточно прав');
+    return send(200,user.state,'text/plain; charset=utf-8');
+  }
   if (!post && path === '/queue/revision') {
     if (user?.role !== 'technician') return send(403,'Недостаточно прав');
+    res.setHeader('X-Profile-State',user.state);
     return send(200, await queueRevision(),'text/plain; charset=utf-8');
   }
   if (!post && path === '/') {
@@ -84,11 +97,7 @@ async function handle(req, res) {
       const role = endpoint.searchParams.get('role');
       return send(200, authPage(false, '', '', Object.hasOwn(roles, role) ? role : 'teacher'));
     }
-    if (user.role === 'admin') {
-      const stats = await db.query('SELECT s.name, count(t.id) AS total FROM statuses s LEFT JOIN tickets t ON t.status=s.name GROUP BY s.name,s.sort_order ORDER BY s.sort_order,s.name');
-      const items = stats.rows.map(row => `<dt>${esc(row.name)}</dt><dd>${row.total}</dd>`).join('');
-      return send(200, layout('Обзор заявок', `<p class="overline">Кабинет главного администратора</p><h1>Обзор заявок</h1><section class="card facts"><h2>По статусам</h2><dl>${items}</dl></section>`, user));
-    }
+    if (user.role === 'admin') return send(200, await adminHome(user));
     if (user.role === 'technician') return send(200, await showQueue(user,endpoint.searchParams));
     const tickets = await db.query('SELECT * FROM tickets WHERE staff_id=$1 ORDER BY id DESC', [user.id]);
     return send(200, dashboard(user, tickets.rows, endpoint.searchParams.get('created')));
@@ -96,7 +105,6 @@ async function handle(req, res) {
   const ticket = /^\/tickets\/([1-9]\d{0,9})$/.exec(path);
   if (ticket && Number(ticket[1]) <= 2147483647) {
     if (!user) return redirect('/');
-    if (user.role === 'admin') return send(403,'Недостаточно прав');
     const form = post ? await fields(req) : null;
     if (post && !form) return send(400,'Не удалось прочитать форму.');
     return ticketWorkflow({id:ticket[1],user,post,form,send,redirect});
@@ -153,7 +161,7 @@ async function handle(req, res) {
   } else {
     const record = (await db.query('SELECT * FROM staff WHERE login=$1',[login])).rows[0];
     const hash = await deriveKey(password, record?.salt || 'local-fallback', 64);
-    if (!record || (form.role !== undefined && record.role !== role) || !timingSafeEqual(hash, Buffer.from(record.password_hash, 'hex'))) return send(401, authPage(false, 'Проверьте должность, логин и пароль.', rawLogin, role));
+    if (!record || record.state === 'deleted' || (form.role !== undefined && record.role !== role) || !timingSafeEqual(hash, Buffer.from(record.password_hash, 'hex'))) return send(401, authPage(false, 'Проверьте должность, логин и пароль.', rawLogin, role));
     id = record.id;
   }
   const token = randomBytes(32).toString('hex');

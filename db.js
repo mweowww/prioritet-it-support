@@ -43,6 +43,7 @@ export async function initialize() {
     CREATE INDEX IF NOT EXISTS tickets_staff_id_idx ON tickets(staff_id, id DESC);
     ALTER TABLE staff ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'teacher'
       CHECK (role IN ('teacher','technician'));
+    ALTER TABLE staff ADD COLUMN IF NOT EXISTS state text NOT NULL DEFAULT 'active' CHECK(state IN ('active','frozen','deleted'));
     ALTER TABLE tickets ADD COLUMN IF NOT EXISTS assignee_id integer REFERENCES staff(id);
     ALTER TABLE tickets ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
     CREATE TABLE IF NOT EXISTS ticket_comments (

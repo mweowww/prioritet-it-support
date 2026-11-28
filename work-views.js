@@ -24,9 +24,9 @@ export function queuePage(user,rows,f,revision,{categories,priorities,statuses})
     <h2><a href="/tickets/${t.id}">${esc(t.subject)}</a></h2>
     <div class="badges"><span class="status" data-status="${esc(t.status)}">${esc(t.status)}</span><span class="priority level-${level}">${esc(t.priority)} приоритет</span>
     ${overdue ? '<strong class="late">Открыта больше суток</strong>' : ''}</div>
-    <p>${esc(t.author)} · ${esc(t.assignee || 'Исполнитель не назначен')}</p>${claimButton(t)}</article>`;
+    <p>${esc(t.author)} · ${esc(t.assignee || 'Исполнитель не назначен')}</p>${user.state==='frozen' ? '' : claimButton(t)}</article>`;
   }).join('');
-  return layout('Очередь заявок',`<p class="overline">Кабинет системного администратора</p><h1>Очередь заявок</h1>
+  return layout('Очередь заявок',`<p class="overline">Кабинет системного администратора</p><h1>Очередь заявок</h1>${user.state==='frozen' ? '<p class="notice">Профиль заморожен. Доступен только просмотр заявок.</p>' : ''}
     <form class="card fields" method="get" action="/">
     <label>Поиск по заявкам<input type="search" name="q" value="${esc(f.q)}" placeholder="Номер, тема или описание"></label>
     <div class="filter-grid">${select('Назначение','scope',[['mine','Назначены мне'],['free','Без исполнителя']],f.scope,'Все заявки')}
@@ -35,9 +35,9 @@ export function queuePage(user,rows,f,revision,{categories,priorities,statuses})
     ${select('Категория','category',categories,f.category,'Все категории')}
     <label>Кабинет или место<input name="place" value="${esc(f.place)}"></label>
     <label>Автор заявки<input name="author" value="${esc(f.author)}"></label></div>
-    <div><button>Применить</button> <a href="/">Сбросить</a></div></form>
+    <div class="filter-actions"><button>Применить</button> <a href="/">Сбросить</a></div></form>
     <p id="queue-update" class="notice" role="status" data-revision="${esc(revision)}" hidden>Очередь изменилась. <a href="">Обновить список</a></p>
-    <script src="/queue.js" defer></script>
+    <script src="/queue.js" data-state="${esc(user.state)}" defer></script>
     ${cards || '<p class="empty">Заявок по выбранным условиям пока нет.</p>'}`,user);
 }
 
@@ -56,14 +56,21 @@ function historyList(history) {
 
 export function detailPage(user,t,comments,team,message,{statuses,priorities},history) {
   const tech=user.role==='technician';
+  const admin=user.role==='admin';
+  const readOnly=user.state==='frozen' || admin;
+  const assigneeSelect=select('Исполнитель','assignee',team.map(s=>[s.id,s.login + (s.state!=='active' ? ' (недоступен)' : s.id===user.id ? ' (я)' : '')]),t.assignee_id,'Не назначен');
   const notes=comments.map(n => `<li class="${n.internal ? 'note-internal' : 'note-public'}"><strong>${esc(n.login)}</strong> · ${date(n.created_at)}
     ${n.internal ? '<b class="private">Для ИТ-службы</b>' : ''}<p>${esc(n.body)}</p></li>`).join('');
   const controls = tech ? `<div class="pair">${select('Статус','status',statuses,t.status)}
     ${select('Приоритет','priority',priorities,t.priority)}</div>
-    ${select('Исполнитель','assignee',team.map(s=>[s.id,s.login + (s.id===user.id ? ' (я)' : '')]),t.assignee_id,'Не назначен')}` : '';
-  return layout('Заявка № '+t.id,`<a href="/">${tech ? 'Очередь заявок' : 'Мои заявки'}</a>
+    ${assigneeSelect}` : '';
+  return layout('Заявка № '+t.id,`<a href="/">${admin ? 'Обзор заявок' : tech ? 'Очередь заявок' : 'Мои заявки'}</a>
     <p class="overline">Заявка № ${t.id} · ${esc(t.status)}</p><h1 class="subject">${esc(t.subject)}</h1>
-    ${tech ? claimButton(t) : ''}
+    ${tech && !readOnly ? claimButton(t) : ''}
+    ${user.state==='frozen' ? '<p class="notice">Профиль заморожен. Доступен только просмотр заявок.</p>' : ''}
+    ${admin ? `<form class="card fields" method="post" action="/tickets/${t.id}">
+      <input type="hidden" name="version" value="${t.version}">${assigneeSelect}
+      <div><button name="action" value="assign">Сохранить назначение</button></div></form>` : ''}
     ${message ? `<p role="alert" class="error">${esc(message)}</p>` : ''}
     <section class="card facts"><h2>Об обращении</h2><dl><dt>Автор</dt><dd>${esc(t.author)}</dd><dt>Создана</dt><dd>${date(t.created_at)}</dd>
     <dt>Категория и приоритет</dt><dd>${esc(t.category)} · ${esc(t.priority)}</dd>
@@ -71,9 +78,10 @@ export function detailPage(user,t,comments,team,message,{statuses,priorities},hi
     <dt>Исполнитель</dt><dd>${esc(t.assignee || 'Не назначен')}</dd><dt>Описание</dt><dd>${esc(t.description)}</dd></dl></section>
     <details class="card timeline"><summary>История заявки <span>${history.length}</span></summary><ol>${historyList(history)}</ol></details>
     <section class="card conversation"><h2>Переписка</h2>${notes ? `<ol>${notes}</ol>` : '<p>Сообщений пока нет.</p>'}
-    <form method="post" action="/tickets/${t.id}" class="fields">
+    ${readOnly ? '' : `<form method="post" action="/tickets/${t.id}" class="fields">
     <input type="hidden" name="version" value="${t.version}">${controls}
     <label>${tech ? 'Ответ педагогу' : 'Сообщение исполнителю'}<textarea rows="3" name="comment" maxlength="4000" ${tech ? '' : 'required'}></textarea></label>
     ${tech ? '<label>Внутренняя заметка для ИТ-службы<textarea rows="2" name="internal" maxlength="4000"></textarea></label>' : ''}
-    <div><button>${tech ? 'Сохранить изменения' : 'Отправить сообщение'}</button></div></form></section>`,user);
+    <div><button>${tech ? 'Сохранить изменения' : 'Отправить сообщение'}</button></div></form>`}</section>
+    ${tech ? `<script src="/queue.js" data-state="${esc(user.state)}" defer></script>` : ''}`,user);
 }
