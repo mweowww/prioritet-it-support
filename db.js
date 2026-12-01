@@ -72,6 +72,10 @@ export async function initialize() {
         ADD CONSTRAINT staff_role_check CHECK (role IN ('teacher','technician','admin'));
         INSERT INTO schema_migrations(version) VALUES (2)`);
     }
+    if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=3')).rowCount) {
+      await client.query(readFileSync(new URL('./sql/003-mail.sql',import.meta.url),'utf8'));
+      await client.query('INSERT INTO schema_migrations(version) VALUES (3)');
+    }
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

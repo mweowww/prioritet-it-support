@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { db, initialize, catalogs, localDatabase } from './db.js';
-import { authPage, dashboard, ticketPage, roles, layout } from './views.js';
+import { authPage, dashboard, ticketPage, roles, layout, emailPage } from './views.js';
 
+import { mailReady, wakeMailer, confirmEmail, requestConfirmation } from './mail.js';
 import { adminHome, teamProfile } from './admin.js';
 import { showQueue, ticketWorkflow, queueRevision } from './workflow.js';
 
@@ -74,8 +75,24 @@ async function handle(req, res) {
   if (!post && path === '/style.css') return send(200, css, 'text/css; charset=utf-8');
   if (!post && path === '/queue.js') return send(200,queueScript,'text/javascript; charset=utf-8');
   const key = /(?:^|;\s*)session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
-  const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
+  const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state,s.notification_email,s.pending_email,s.email_code_hash IS NOT NULL AS awaiting_code FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
 
+  if (path === '/account/email') {
+    if (!user) return redirect('/');
+    if (!post) return send(200,emailPage(user,mailReady));
+    const input=await fields(req);
+    if (!input) return send(400,'Не удалось прочитать форму.');
+    let message;
+    if (input.action==='confirm') {
+      message=await confirmEmail(user.id,input.code || '');
+    } else {
+      const email=normalizeLogin(input.email?.trim() || '');
+      if (!email.includes('@')) return send(422,emailPage(user,mailReady,'Введите адрес электронной почты.'));
+      message=await requestConfirmation(user.id,email);
+    }
+    const refreshed=(await db.query('SELECT login,notification_email,pending_email,email_code_hash IS NOT NULL AS awaiting_code FROM staff WHERE id=$1',[user.id])).rows[0];
+    return send(200,emailPage(refreshed,mailReady,message));
+  }
   const profile = /^\/team\/([1-9]\d{0,9})$/.exec(path);
   if (profile && Number(profile[1]) <= 2147483647) {
     if (user?.role !== 'admin') return send(403,'Недостаточно прав');
@@ -117,7 +134,7 @@ async function handle(req, res) {
     if (role !== 'teacher' && !localStaffSignup) {
       return send(200, layout('Регистрация', `<section class="card"><h1>${roles[role]}</h1><p>Для регистрации обратитесь в ИТ-службу центра.</p><a class="switch" href="/?role=${role}">Уже есть аккаунт? Войти</a></section>`));
     }
-    return send(200, authPage(true, '', '', role));
+    return send(200, authPage(true, '', '', role, endpoint.searchParams.get('method')==='phone' ? 'phone' : 'email'));
   }
   if (!post && path === '/tickets/new') return user ? send(200, ticketPage(user, await catalogs())) : redirect('/');
   if (!post || !['/register','/login','/logout','/tickets'].includes(path)) return send(404, 'Страница не найдена');
@@ -147,16 +164,20 @@ async function handle(req, res) {
   if (!Object.hasOwn(roles, role) || (register && role !== 'teacher' && !localStaffSignup)) return send(422, 'Недопустимая должность.');
   const rawLogin = form.login?.trim() || '';
   const login = normalizeLogin(rawLogin);
+  const method=form.method ?? (login.startsWith('+') ? 'phone' : 'email');
+  if (register && !((method==='email' && login.includes('@')) || (method==='phone' && login.startsWith('+')))) {
+    return send(422,authPage(true,'Проверьте выбранный способ регистрации и введённые данные.',rawLogin,role,method));
+  }
   const password = form.password || '';
   if (!login || !password || password.length > 128 || (register && password.length < 10)) {
-    return send(422, authPage(register, 'Введите рабочую почту или телефон с кодом страны и пароль' + (register ? ' длиной от 10 до 128 символов.' : '.'), rawLogin, role));
+    return send(422, authPage(register, 'Введите рабочую почту или телефон с кодом страны и пароль' + (register ? ' длиной от 10 до 128 символов.' : '.'), rawLogin, role,method));
   }
   let id;
   if (register) {
     const salt = randomBytes(16).toString('hex');
     const hash = await deriveKey(password, salt, 64);
     const result = await db.query('INSERT INTO staff(login,salt,password_hash,role) VALUES($1,$2,$3,$4) ON CONFLICT(login) DO NOTHING RETURNING id', [login,salt,hash.toString('hex'),role]);
-    if (!result.rowCount) return send(409, authPage(true, 'Этот аккаунт уже зарегистрирован. Перейдите ко входу.', rawLogin, role));
+    if (!result.rowCount) return send(409, authPage(true, 'Этот аккаунт уже зарегистрирован. Перейдите ко входу.', rawLogin, role,method));
     id = result.rows[0].id;
   } else {
     const record = (await db.query('SELECT * FROM staff WHERE login=$1',[login])).rows[0];
@@ -167,12 +188,18 @@ async function handle(req, res) {
   const token = randomBytes(32).toString('hex');
   await db.query("INSERT INTO sessions(token_hash,staff_id,expires_at) VALUES($1,$2,now()+interval '8 hours')",[digest(token),id]);
   res.setHeader('Set-Cookie', `session=${token}; ${sessionFlags}; Max-Age=28800`);
+  if (register && login.includes('@')) {
+    if (mailReady) await requestConfirmation(id,login);
+    return redirect('/account/email');
+  }
   redirect('/');
 }
 
 export async function createHandler() {
   await initialize();
+  wakeMailer();
   return (req, res) => {
+    if (req.method==='POST') res.once('finish',wakeMailer);
     handle(req, res).catch(error => {
       console.error('Ошибка обработки запроса', error.code || error.name);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });

@@ -6,14 +6,27 @@ export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => esca
 const errorText = message => message ? `<p class="error" role="alert">${esc(message)}</p>` : '';
 const page = await readFile(new URL('./public/index.html', import.meta.url), 'utf8');
 export function layout(title, content, user) {
-  const account = user ? `<form class="account" method="post" action="/logout"><span>${esc(user.login)}</span><button class="quiet">Выйти</button></form>` : '';
+  const account = user ? `<form class="account" method="post" action="/logout"><a class="quiet cabinet-link" href="/">Личный кабинет${!user.notification_email && !user.login.includes('@') ? '<b class="mail-flag" aria-label="Почта не привязана">!</b>' : ''}</a><a href="/account/email">${user.notification_email ? 'Почта' : user.login.includes('@') ? 'Подтвердить почту' : 'Привязать почту'}</a><span>${esc(user.login)}</span><button class="quiet">Выйти</button></form>` : '';
   const slots = { title: esc(title), content, account };
   return page.replace(/{{(title|account|content)}}/g, (_, name) => slots[name]);
 }
 
+export function emailPage(user,ready,message='') {
+  const suggested=user.pending_email || user.notification_email || (user.login.includes('@') ? user.login : '');
+  return layout('Почтовые уведомления',`<a href="/">В кабинет</a><h1>Почтовые уведомления</h1>
+    <section class="card fields"><h2>${user.notification_email ? 'Изменить почту' : 'Привязать почту'}</h2>
+    ${user.notification_email ? `<p>Уведомления приходят на ${esc(user.notification_email)}.</p>` : ''}
+    ${message ? `<p class="notice" role="status">${esc(message)}</p>` : ''}
+    ${!ready ? '<p>Отправка писем станет доступна после подключения почтового сервиса центра.</p>' : ''}
+    <form class="fields" method="post"><label>Электронная почта<input type="email" name="email" required autocomplete="email" maxlength="254" value="${esc(suggested)}"></label>
+    <div><button ${ready ? '' : 'disabled'}>Отправить код</button></div></form>
+    ${user.awaiting_code ? `<form class="fields" method="post"><label>Код из письма на ${esc(user.pending_email)}<input name="code" required maxlength="12" autocomplete="one-time-code"></label>
+    <div><button name="action" value="confirm">Подтвердить почту</button></div></form>` : ''}</section>`,user);
+}
+
 export const roles = {teacher: 'Преподаватель', technician: 'Системный администратор', admin: 'Главный администратор'};
 
-export function authPage(register, message = '', login = '', role = 'teacher') {
+export function authPage(register, message = '', login = '', role = 'teacher', method = 'email') {
   const choices = Object.entries(roles).map(([key, label]) =>
     `<a href="/?role=${key}" ${role === key ? 'aria-current="page"' : ''}>${label}</a>`).join('');
   const titles = {teacher: 'Регистрация преподавателя', technician: 'Регистрация системного администратора', admin: 'Регистрация главного администратора'};
@@ -22,7 +35,10 @@ export function authPage(register, message = '', login = '', role = 'teacher') {
   <section class="card"><h2>${title}</h2>${register ? '' : `<nav class="roles" aria-label="Выбор должности">${choices}</nav>`}${errorText(message)}
   <form class="fields" method="post" action="${register ? '/register' : '/login'}">
   <input type="hidden" name="role" value="${esc(role)}">
-  <label>Рабочая почта или телефон<input name="login" autocomplete="username" maxlength="254" required value="${esc(login)}"></label>
+  ${register ? `<nav class="roles" aria-label="Способ регистрации">${[['email','По почте'],['phone','По телефону']].map(([key,text]) =>
+    `<a href="/register?role=${role}&amp;method=${key}" ${key===method ? 'aria-current="page"' : ''}>${text}</a>`).join('')}</nav>
+    <input type="hidden" name="method" value="${method==='phone' ? 'phone' : 'email'}">` : ''}
+  <label>${register ? (method==='phone' ? 'Номер телефона с кодом страны' : 'Электронная почта') : 'Рабочая почта или телефон'}<input name="login" type="${register ? method==='phone' ? 'tel' : 'email' : 'text'}" autocomplete="${register ? method==='phone' ? 'tel' : 'email' : 'username'}" maxlength="254" required value="${esc(login)}"></label>
   <label>Пароль<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" ${register ? 'minlength="10"' : ''} maxlength="128" required></label>
   ${register ? '<small>Используйте не менее 10 символов.</small>' : ''}
   <button>${register ? 'Создать аккаунт' : 'Войти'}</button></form>

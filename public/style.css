@@ -78,3 +78,7 @@ dd { margin: 0 0 .8rem; white-space: pre-wrap; }
 .claim { margin: 1rem 0; }
 
 .filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; }
+
+.cabinet-link { display:inline-flex; align-items:center; gap:.45rem; padding:.45rem .8rem; border-radius:.55rem; text-decoration:none; }
+.mail-flag { background:#a82737; color:#fff; border-radius:50%; padding:0 .45rem; font-weight:750; }
+button:disabled { opacity:.6; cursor:default; }
