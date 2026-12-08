@@ -23,12 +23,14 @@ export function emailPage(user,message='') {
     <div><button name="action" value="confirm">Подтвердить почту</button></div></form>` : ''}</section>`,user);
 }
 
-export function resetPage(message='') {
+export function resetPage(localTest, message='') {
   return layout('Новый пароль', `<section class="card"><h1>Новый пароль</h1>
-    <p>Получите у администратора одноразовый код. Он действует 30 минут.</p>
+    ${localTest ? '' : '<p>Получите у администратора одноразовый код. Он действует 30 минут.</p>'}
     ${errorText(message)}<form method="post" class="fields">
-    <label>Код восстановления<input name="code" autocomplete="one-time-code" required></label>
+    ${localTest ? '<label>Почта или телефон аккаунта<input name="login" autocomplete="username" required></label>'
+      : '<label>Код восстановления<input name="code" autocomplete="one-time-code" required></label>'}
     <label>Новый пароль<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
+    ${localTest ? '<label>Повторите новый пароль<input type="password" name="repeat" autocomplete="new-password" minlength="10" maxlength="128" required></label>' : ''}
     <button>Сохранить пароль</button></form><a href="/">Вернуться ко входу</a></section>`);
 }
 

@@ -63,7 +63,7 @@ async function handle(req, res) {
   const host = req.headers.host;
   const allowedHosts = publicOrigin ? [publicOrigin.host] : [`127.0.0.1:${port}`, `localhost:${port}`];
   if (!allowedHosts.includes(host)) return send(403, 'Адрес недоступен');
-  const localStaffSignup = !publicOrigin && localDatabase &&
+  const localTest = !publicOrigin && localDatabase &&
     ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
   const post = req.method === 'POST';
   if (post && req.headers.origin !== (publicOrigin?.origin ?? `http://${host}`)) return send(403, 'Обновите страницу и повторите отправку.');
@@ -78,20 +78,23 @@ async function handle(req, res) {
   const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state,s.notification_email,s.pending_email,s.email_code_hash IS NOT NULL AS awaiting_code FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
 
   if (path === '/reset-password') {
-    if (!post) return send(200,resetPage());
+    const page = message => resetPage(localTest, message);
+    if (!post) return send(200,page());
     const form = await fields(req);
     const password = form?.password || '';
-    if (password.length < 10 || password.length > 128) return send(422,resetPage('Введите пароль длиной от 10 до 128 символов.'));
-    const token = digest((form.code || '').trim());
-    const valid = "reset_digest=$1 AND reset_until>now() AND state<>'deleted'";
-    const invalid = () => send(422,resetPage('Код неверен или истёк.'));
-    if (!(await db.query('SELECT 1 FROM staff WHERE '+valid,[token])).rowCount) return invalid();
+    if (password.length < 10 || password.length > 128) return send(422,page('Введите пароль длиной от 10 до 128 символов.'));
+    if (localTest && password !== form.repeat) return send(422,page('Пароли не совпадают.'));
+    const identifier = localTest ? normalizeLogin((form.login || '').trim()) : digest((form.code || '').trim());
+    const match = localTest ? 'login=$1' : 'reset_digest=$1 AND reset_until>now()';
+    const valid = match + " AND state<>'deleted'";
+    const invalid = () => send(422,page(localTest ? 'Аккаунт с таким логином не найден.' : 'Код неверен или истёк.'));
+    if (!(await db.query('SELECT 1 FROM staff WHERE '+valid,[identifier])).rowCount) return invalid();
     const salt = randomBytes(16).toString('hex');
     const hash = (await deriveKey(password,salt,64)).toString('hex');
     const result = await db.query(`WITH changed AS (UPDATE staff SET salt=$2,password_hash=$3,
       reset_digest=NULL,reset_until=NULL WHERE ${valid} RETURNING id),
       revoked AS (DELETE FROM sessions USING changed WHERE staff_id=changed.id)
-      SELECT id FROM changed`,[token,salt,hash]);
+      SELECT id FROM changed`,[identifier,salt,hash]);
     if (!result.rowCount) return invalid();
     return send(200,layout('Пароль изменён','<section class="card"><h1>Пароль изменён</h1><a href="/">Войти с новым паролем</a></section>'));
   }
@@ -149,7 +152,7 @@ async function handle(req, res) {
     if (user) return redirect('/');
     const role = endpoint.searchParams.get('role') ?? 'teacher';
     if (!Object.hasOwn(roles, role)) return send(422, 'Недопустимая должность.');
-    if (role !== 'teacher' && !localStaffSignup) {
+    if (role !== 'teacher' && !localTest) {
       return send(200, layout('Регистрация', `<section class="card"><h1>${roles[role]}</h1><p>Для регистрации обратитесь в ИТ-службу центра.</p><a class="switch" href="/?role=${role}">Уже есть аккаунт? Войти</a></section>`));
     }
     return send(200, authPage(true, '', '', role, endpoint.searchParams.get('method')==='phone' ? 'phone' : 'email'));
@@ -179,7 +182,7 @@ async function handle(req, res) {
   if (user) return redirect('/');
   const register = path === '/register';
   const role = form.role ?? 'teacher';
-  if (!Object.hasOwn(roles, role) || (register && role !== 'teacher' && !localStaffSignup)) return send(422, 'Недопустимая должность.');
+  if (!Object.hasOwn(roles, role) || (register && role !== 'teacher' && !localTest)) return send(422, 'Недопустимая должность.');
   const rawLogin = form.login?.trim() || '';
   const login = normalizeLogin(rawLogin);
   const method=form.method ?? (login.startsWith('+') ? 'phone' : 'email');
