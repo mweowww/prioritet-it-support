@@ -11,7 +11,7 @@ export const mailReady = Boolean(apiKey && from);
 const origin = settings.PUBLIC_ORIGIN || settings.RENDER_EXTERNAL_URL || 'http://127.0.0.1:' + (settings.PORT || 3000);
 const digest = value => createHash('sha256').update(value).digest('hex');
 
-async function deliver(id, email, subject, text) {
+export async function deliver(id, email, subject, text) {
   const res = await fetch('https://goapi.unisender.ru/ru/transactional/api/v1/email/send.json', {
     method:'POST', headers:{'Content-Type':'application/json','X-API-KEY':apiKey},
     signal:AbortSignal.timeout(10000),
@@ -71,14 +71,16 @@ async function drain() {
     const job=rows[0];
     if (!job) {
       const {rows:[next]}=await db.query('SELECT extract(epoch FROM min(next_try)-now())*1000 AS ms FROM mail_outbox WHERE NOT failed');
-      if (next.ms!==null) schedule(Number(next.ms));
+      schedule(next.ms===null ? 60000 : Math.min(60000,Number(next.ms)));
       return;
     }
     try {
-      const allowed=await db.query("SELECT id FROM staff WHERE id=$1 AND notification_email=$2 AND state='active'",[job.staff_id,job.destination]);
+      const allowed=await db.query("SELECT id FROM staff WHERE id=$1 AND notification_email=$2 AND state='active' AND ($3::text IS NULL OR NOT($3=ANY(muted))) AND EXISTS (SELECT 1 FROM mail_outbox WHERE id=$4)",[job.staff_id,job.destination,job.event_type,job.id]);
       if (allowed.rowCount) {
-        const subject='Заявка № '+job.ticket_id+' · ИТ-поддержка';
-        await deliver(job.id,job.destination,subject,job.summary+'\n'+new URL('/tickets/'+job.ticket_id,origin).href);
+        const registration=job.event_type==='technician_registered';
+        const subject=(registration?'Новый системный администратор':'Заявка № '+job.ticket_id)+' · ИТ-поддержка';
+        const path=registration?'/':'/tickets/'+job.ticket_id;
+        await deliver(job.id,job.destination,subject,job.summary+'\n'+new URL(path,origin).href);
       }
     } catch (error) {
       await db.query("UPDATE mail_outbox SET failed=attempts>=16,next_try=now()+make_interval(secs=>$2) WHERE id=$1",

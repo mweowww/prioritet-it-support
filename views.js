@@ -5,8 +5,13 @@ const escapes = { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => escapes[char]);
 const errorText = message => message ? `<p class="error" role="alert">${esc(message)}</p>` : '';
 const page = await readFile(new URL('./public/index.html', import.meta.url), 'utf8');
+export function avatar(user) {
+  return user.has_photo ? '<img src="/account/photo" alt="">' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h3l1.5-2h5L16 6h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="4"/></svg>';
+}
 export function layout(title, content, user) {
-  const account = user ? `<form class="account" method="post" action="/logout"><a class="quiet cabinet-link" href="/">Личный кабинет${!user.notification_email && !user.login.includes('@') ? '<b class="mail-flag" aria-label="Почта не привязана">!</b>' : ''}</a><a href="/account/email">${user.notification_email ? 'Почта' : user.login.includes('@') ? 'Подтвердить почту' : 'Привязать почту'}</a><span>${esc(user.login)}</span><button class="quiet">Выйти</button></form>` : '';
+  const incomplete=user && (!user.first_name || !user.last_name || !user.notification_email || !user.login);
+  const hint=incomplete?'Личный кабинет — заполните обязательные поля или подтвердите почту':'Личный кабинет';
+  const account = user ? `<form class="account" method="post" action="/logout"><a class="profile-avatar nav-avatar" href="/account" title="${hint}" aria-label="${hint}">${avatar(user)}${incomplete?'<b class="profile-alert" aria-hidden="true">!</b>':''}</a><span>${esc(user.first_name && user.last_name ? user.first_name+' '+user.last_name : user.login)}</span><button class="quiet">Выйти</button></form>` : '';
   const slots = { title: esc(title), content, account };
   return page.replace(/{{(title|account|content)}}/g, (_, name) => slots[name]);
 }
@@ -47,6 +52,7 @@ export function authPage(register, message = '', login = '', role = 'teacher', m
   <input type="hidden" name="role" value="${esc(role)}">
   ${register ? `<nav class="roles" aria-label="Способ регистрации">${[['email','По почте'],['phone','По телефону']].map(([key,text]) =>
     `<a href="/register?role=${role}&amp;method=${key}" ${key===method ? 'aria-current="page"' : ''}>${text}</a>`).join('')}</nav>
+    <label>Имя<input name="first_name" autocomplete="given-name" required maxlength="80"></label><label>Фамилия<input name="last_name" autocomplete="family-name" required maxlength="80"></label>
     <input type="hidden" name="method" value="${method==='phone' ? 'phone' : 'email'}">` : ''}
   <label>${register ? (method==='phone' ? 'Номер телефона с кодом страны' : 'Электронная почта') : 'Рабочая почта или телефон'}<input name="login" type="${register ? method==='phone' ? 'tel' : 'email' : 'text'}" autocomplete="${register ? method==='phone' ? 'tel' : 'email' : 'username'}" maxlength="254" required value="${esc(login)}"></label>
   <label>Пароль<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" ${register ? 'minlength="10"' : ''} maxlength="128" required></label>

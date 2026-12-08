@@ -59,8 +59,16 @@ export function detailPage(user,t,comments,team,message,{statuses,priorities},hi
   const admin=user.role==='admin';
   const readOnly=user.state==='frozen' || admin;
   const assigneeSelect=select('Исполнитель','assignee',team.map(s=>[s.id,s.login + (s.state!=='active' ? ' (недоступен)' : s.id===user.id ? ' (я)' : '')]),t.assignee_id,'Не назначен');
-  const notes=comments.map(n => `<li class="${n.internal ? 'note-internal' : 'note-public'}"><strong>${esc(n.login)}</strong> · ${date(n.created_at)}
-    ${n.internal ? '<b class="private">Для ИТ-службы</b>' : ''}<p>${esc(n.body)}</p></li>`).join('');
+  const hideBox=(name,checked=false)=>`<label class="hide-comment"><input type="checkbox" name="${name}" ${checked?'checked':''}> Скрыть от главного администратора</label>`;
+  function noteActions(note) {
+    const canManage=tech && !readOnly && (note.author_id===user.id || t.assignee_id===user.id);
+    const entry=`<input type="hidden" name="entry" value="${note.id}">`;
+    const visibility=canManage?`<form method="post">${entry}${hideBox('hidden',note.hidden_from_admin)}<button name="action" value="visibility">Сохранить видимость</button></form>`:'';
+    const dismiss=note.internal && (canManage || admin)?`<form method="post">${entry}<button name="action" value="dismiss">Убрать у себя</button></form>`:'';
+    return visibility || dismiss ? `<div class="note-actions">${visibility}${dismiss}</div>`:'';
+  }
+  const notes=comments.map(n => `<li class="${n.internal ? 'note-internal' : 'note-public'}"><strong>${esc(n.author)}</strong> · ${date(n.created_at)}
+    ${n.internal ? '<b class="private">Для ИТ-службы</b>' : ''}<p>${esc(n.body)}</p>${noteActions(n)}</li>`).join('');
   const controls = tech ? `<div class="pair">${select('Статус','status',statuses,t.status)}
     ${select('Приоритет','priority',priorities,t.priority)}</div>
     ${assigneeSelect}` : '';
@@ -81,7 +89,8 @@ export function detailPage(user,t,comments,team,message,{statuses,priorities},hi
     ${readOnly ? '' : `<form method="post" action="/tickets/${t.id}" class="fields">
     <input type="hidden" name="version" value="${t.version}">${controls}
     <label>${tech ? 'Ответ педагогу' : 'Сообщение исполнителю'}<textarea rows="3" name="comment" maxlength="4000" ${tech ? '' : 'required'}></textarea></label>
-    ${tech ? '<label>Внутренняя заметка для ИТ-службы<textarea rows="2" name="internal" maxlength="4000"></textarea></label>' : ''}
+    ${tech ? hideBox('hide_comment') : ''}
+    ${tech ? '<label>Внутренняя заметка для ИТ-службы<textarea rows="2" name="internal" maxlength="4000"></textarea></label>'+hideBox('hide_internal') : ''}
     <div><button>${tech ? 'Сохранить изменения' : 'Отправить сообщение'}</button></div></form>`}</section>
     ${tech ? `<script src="/queue.js" data-state="${esc(user.state)}" defer></script>` : ''}`,user);
 }

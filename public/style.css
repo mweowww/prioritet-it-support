@@ -82,3 +82,37 @@ dd { margin: 0 0 .8rem; white-space: pre-wrap; }
 .cabinet-link { display:inline-flex; align-items:center; gap:.45rem; padding:.45rem .8rem; border-radius:.55rem; text-decoration:none; }
 .mail-flag { background:#a82737; color:#fff; border-radius:50%; padding:0 .45rem; font-weight:750; }
 button:disabled { opacity:.6; cursor:default; }
+
+.profile-edit summary {cursor:pointer;font-weight:650;padding:.6rem 0}
+.profile-edit form {margin-block:1rem}
+.fields label:has(input[type=checkbox]) {display:flex;align-items:center;gap:.65rem}
+.fields input[type=checkbox] {width:1.15rem;height:1.15rem;min-height:0;accent-color:#643889}
+.card img[src="/account/photo"] {object-fit:cover;border-radius:50%}
+.fields [data-eye] {justify-self:start;touch-action:none}
+
+.profile-avatar {position:relative;display:inline-grid;place-items:center;flex:none;width:42px;height:42px;padding:0;border:1px solid #ccc6d7;border-radius:50%;background:#faf9fc;color:#57416d}
+.profile-avatar img,.profile-avatar canvas {width:100%;height:100%;border-radius:50%;object-fit:cover}
+.profile-avatar svg {width:48%;height:48%}
+.profile-alert {position:absolute;right:-4px;top:-4px;border:2px solid white;border-radius:50%;width:21px;height:21px;display:grid;place-items:center;background:#ad2944;color:white;font:700 13px/1 sans-serif}
+.photo-tools {display:flex;align-items:center;gap:1rem}
+button.photo-picker {width:88px;height:88px;border-radius:50%;padding:0;background:#f6f3f9;color:#654d77}
+.photo-picker canvas {position:absolute;inset:0}
+.profile-row {display:grid;gap:.35rem}
+.profile-row label,.profile-row>span {font-weight:600}
+.star {color:#a72944}
+.outlined {display:flex;align-items:center;border:1px solid #c8c1d0;border-radius:12px;padding:3px 6px 3px 12px;min-height:44px;background:transparent}
+.profile-display {flex:1;min-width:0;overflow-wrap:anywhere;cursor:default}
+.outlined.editing {border-color:#795099;background:#f8f4fb;box-shadow:0 0 0 1px #795099}
+.edit-state {order:1;color:#62417d;font-weight:600;font-size:.75rem}
+.outlined.editing input {cursor:text}
+.outlined .pencil:focus-visible {outline:2px solid #795099}
+.outlined input {min-width:0;flex:1;background:transparent;border:0;border-radius:0;padding:.4rem 0;color:inherit;outline:0}
+.outlined button {border:0;background:transparent;color:#654d77;border-radius:8px;padding:.4rem;min-width:36px;font-size:1.2rem}
+.outlined button:hover {background:#f1edf6}
+.profile-row [hidden],.contact-form [hidden],.photo-tools [hidden] {display:none}
+.contact-form [data-actions]:not([hidden]) {display:grid;gap:.5rem;justify-items:start}
+
+.note-actions,.note-actions form,.hide-comment {display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.note-actions {justify-content:flex-end;gap:.75rem}
+.hide-comment input {width:1rem;height:1rem}
+.note-actions button {padding:.35rem .65rem;font-size:.85rem}

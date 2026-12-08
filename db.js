@@ -12,6 +12,9 @@ if (!connectionString) {
 }
 export const localDatabase = ['localhost','127.0.0.1','[::1]'].includes(new URL(connectionString).hostname);
 export const db = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
+export const ticketAuthorLabel = `CASE WHEN author.first_name <> '' AND author.last_name <> ''
+  THEN concat(author.first_name, ' ', author.last_name, ' (', author.login, ')')
+  ELSE author.login END`;
 export async function initialize() {
   const client = await db.connect();
   try {
@@ -79,6 +82,18 @@ export async function initialize() {
     if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=4')).rowCount) {
       await client.query(`ALTER TABLE staff ADD COLUMN reset_digest text UNIQUE, ADD COLUMN reset_until timestamptz;
         INSERT INTO schema_migrations(version) VALUES (4)`);
+    }
+    if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=5')).rowCount) {
+      await client.query(readFileSync(new URL('./sql/005-profile.sql',import.meta.url),'utf8'));
+      await client.query('INSERT INTO schema_migrations(version) VALUES (5)');
+    }
+    if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=6')).rowCount) {
+      await client.query(readFileSync(new URL('./sql/006-admin-notifications.sql',import.meta.url),'utf8'));
+      await client.query('INSERT INTO schema_migrations(version) VALUES (6)');
+    }
+    if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=7')).rowCount) {
+      await client.query(readFileSync(new URL('./sql/007-comment-visibility.sql',import.meta.url),'utf8'));
+      await client.query('INSERT INTO schema_migrations(version) VALUES (7)');
     }
     await client.query('COMMIT');
   } catch (error) {

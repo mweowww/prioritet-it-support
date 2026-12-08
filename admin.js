@@ -1,4 +1,4 @@
-import { db } from './db.js';
+import { ticketAuthorLabel, db } from './db.js';
 import { esc, layout } from './views.js';
 
 function ticketList(rows) {
@@ -7,7 +7,7 @@ function ticketList(rows) {
     <p>${t.first_handler ? `Первый исполнитель: ${esc(t.first_handler)}<br>` : ''}Отправил(а): ${esc(t.author)}<br>Исполнитель: ${esc(t.assignee || 'Не назначен')}</p></article>`).join('') || '<p>Заявок пока нет.</p>';
 }
 
-const ticketQuery = `SELECT t.*, author.login AS author, assignee.login AS assignee,
+const ticketQuery = `SELECT t.*, ${ticketAuthorLabel} AS author, assignee.login AS assignee,
   (SELECT first_staff.login FROM ticket_history h JOIN staff first_staff ON first_staff.id=h.assignee_id
     WHERE h.ticket_id=t.id ORDER BY h.id LIMIT 1) AS first_handler
   FROM tickets t JOIN staff author ON author.id=t.staff_id LEFT JOIN staff assignee ON assignee.id=t.assignee_id`;
