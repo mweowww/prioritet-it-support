@@ -24,7 +24,7 @@ async function deliver(id, email, subject, text) {
 }
 
 export async function requestConfirmation(id,email) {
-  if (!mailReady) return 'Почтовый сервис ещё не подключён. Подтверждение станет доступно после подключения.';
+  if (!mailReady) return 'Сейчас отправка недоступна. Попробуйте позже или обратитесь в ИТ-службу.';
   const code = randomBytes(6).toString('hex');
   const hash = digest(code);
   const updated = await db.query(`UPDATE staff SET pending_email=$2,email_code_hash=$3,email_requested_at=now()

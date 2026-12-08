@@ -11,17 +11,25 @@ export function layout(title, content, user) {
   return page.replace(/{{(title|account|content)}}/g, (_, name) => slots[name]);
 }
 
-export function emailPage(user,ready,message='') {
+export function emailPage(user,message='') {
   const suggested=user.pending_email || user.notification_email || (user.login.includes('@') ? user.login : '');
   return layout('Почтовые уведомления',`<a href="/">В кабинет</a><h1>Почтовые уведомления</h1>
     <section class="card fields"><h2>${user.notification_email ? 'Изменить почту' : 'Привязать почту'}</h2>
     ${user.notification_email ? `<p>Уведомления приходят на ${esc(user.notification_email)}.</p>` : ''}
     ${message ? `<p class="notice" role="status">${esc(message)}</p>` : ''}
-    ${!ready ? '<p>Отправка писем станет доступна после подключения почтового сервиса центра.</p>' : ''}
     <form class="fields" method="post"><label>Электронная почта<input type="email" name="email" required autocomplete="email" maxlength="254" value="${esc(suggested)}"></label>
-    <div><button ${ready ? '' : 'disabled'}>Отправить код</button></div></form>
+    <div><button>Отправить код</button></div></form>
     ${user.awaiting_code ? `<form class="fields" method="post"><label>Код из письма на ${esc(user.pending_email)}<input name="code" required maxlength="12" autocomplete="one-time-code"></label>
     <div><button name="action" value="confirm">Подтвердить почту</button></div></form>` : ''}</section>`,user);
+}
+
+export function resetPage(message='') {
+  return layout('Новый пароль', `<section class="card"><h1>Новый пароль</h1>
+    <p>Получите у администратора одноразовый код. Он действует 30 минут.</p>
+    ${errorText(message)}<form method="post" class="fields">
+    <label>Код восстановления<input name="code" autocomplete="one-time-code" required></label>
+    <label>Новый пароль<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
+    <button>Сохранить пароль</button></form><a href="/">Вернуться ко входу</a></section>`);
 }
 
 export const roles = {teacher: 'Преподаватель', technician: 'Системный администратор', admin: 'Главный администратор'};
@@ -42,6 +50,7 @@ export function authPage(register, message = '', login = '', role = 'teacher', m
   <label>Пароль<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" ${register ? 'minlength="10"' : ''} maxlength="128" required></label>
   ${register ? '<small>Используйте не менее 10 символов.</small>' : ''}
   <button>${register ? 'Создать аккаунт' : 'Войти'}</button></form>
+  ${register ? '' : '<a class="switch" href="/reset-password">Забыли пароль?</a>'}
   <a class="switch" href="${register ? '/' : '/register'}?role=${role}">${register ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться'}</a></section></div>`);
 }
 

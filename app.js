@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { db, initialize, catalogs, localDatabase } from './db.js';
-import { authPage, dashboard, ticketPage, roles, layout, emailPage } from './views.js';
+import { authPage, resetPage, dashboard, ticketPage, roles, layout, emailPage } from './views.js';
 
 import { mailReady, wakeMailer, confirmEmail, requestConfirmation } from './mail.js';
 import { adminHome, teamProfile } from './admin.js';
@@ -77,9 +77,27 @@ async function handle(req, res) {
   const key = /(?:^|;\s*)session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
   const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state,s.notification_email,s.pending_email,s.email_code_hash IS NOT NULL AS awaiting_code FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
 
+  if (path === '/reset-password') {
+    if (!post) return send(200,resetPage());
+    const form = await fields(req);
+    const password = form?.password || '';
+    if (password.length < 10 || password.length > 128) return send(422,resetPage('Введите пароль длиной от 10 до 128 символов.'));
+    const token = digest((form.code || '').trim());
+    const valid = "reset_digest=$1 AND reset_until>now() AND state<>'deleted'";
+    const invalid = () => send(422,resetPage('Код неверен или истёк.'));
+    if (!(await db.query('SELECT 1 FROM staff WHERE '+valid,[token])).rowCount) return invalid();
+    const salt = randomBytes(16).toString('hex');
+    const hash = (await deriveKey(password,salt,64)).toString('hex');
+    const result = await db.query(`WITH changed AS (UPDATE staff SET salt=$2,password_hash=$3,
+      reset_digest=NULL,reset_until=NULL WHERE ${valid} RETURNING id),
+      revoked AS (DELETE FROM sessions USING changed WHERE staff_id=changed.id)
+      SELECT id FROM changed`,[token,salt,hash]);
+    if (!result.rowCount) return invalid();
+    return send(200,layout('Пароль изменён','<section class="card"><h1>Пароль изменён</h1><a href="/">Войти с новым паролем</a></section>'));
+  }
   if (path === '/account/email') {
     if (!user) return redirect('/');
-    if (!post) return send(200,emailPage(user,mailReady));
+    if (!post) return send(200,emailPage(user));
     const input=await fields(req);
     if (!input) return send(400,'Не удалось прочитать форму.');
     let message;
@@ -87,11 +105,11 @@ async function handle(req, res) {
       message=await confirmEmail(user.id,input.code || '');
     } else {
       const email=normalizeLogin(input.email?.trim() || '');
-      if (!email.includes('@')) return send(422,emailPage(user,mailReady,'Введите адрес электронной почты.'));
+      if (!email.includes('@')) return send(422,emailPage(user,'Введите адрес электронной почты.'));
       message=await requestConfirmation(user.id,email);
     }
     const refreshed=(await db.query('SELECT login,notification_email,pending_email,email_code_hash IS NOT NULL AS awaiting_code FROM staff WHERE id=$1',[user.id])).rows[0];
-    return send(200,emailPage(refreshed,mailReady,message));
+    return send(200,emailPage(refreshed,message));
   }
   const profile = /^\/team\/([1-9]\d{0,9})$/.exec(path);
   if (profile && Number(profile[1]) <= 2147483647) {

@@ -11,3 +11,8 @@ services:
         value: "24"
       - key: DATABASE_URL
         sync: false
+
+      - key: MAIL_FROM
+        value: support@prioritet-it-demo.ru
+      - key: UNISENDER_API_KEY
+        sync: false

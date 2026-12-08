@@ -76,6 +76,10 @@ export async function initialize() {
       await client.query(readFileSync(new URL('./sql/003-mail.sql',import.meta.url),'utf8'));
       await client.query('INSERT INTO schema_migrations(version) VALUES (3)');
     }
+    if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=4')).rowCount) {
+      await client.query(`ALTER TABLE staff ADD COLUMN reset_digest text UNIQUE, ADD COLUMN reset_until timestamptz;
+        INSERT INTO schema_migrations(version) VALUES (4)`);
+    }
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
