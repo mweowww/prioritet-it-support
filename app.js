@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { authenticate, validLogin } from './access.js';
+import { authenticate } from './access.js';
 import { db, initialize, catalogs, localDatabase } from './db.js';
 import { authPage, accessPage, dashboard, ticketPage, roles, layout } from './views.js';
 
@@ -72,25 +72,16 @@ async function handle(req, res) {
   if (!post && path === '/queue.js') return send(200,queueScript,'text/javascript; charset=utf-8');
   if (!post && path === '/profile.js') return send(200,profileScript,'text/javascript; charset=utf-8');
   const key = /(?:^|;\s*)session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
-  const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state,s.first_name,s.last_name,length(s.avatar)>0 AS has_photo,s.department,s.notification_email,s.access_email FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
+  const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state,s.first_name,s.last_name,length(s.avatar)>0 AS has_photo,s.department,s.notification_email FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
 
   const role = endpoint.searchParams.get('role');
   const selectedRole = Object.hasOwn(roles,role) ? role : 'teacher';
-  if (user && path!=='/logout' && (!validLogin(user.login) || !user.access_email || !user.notification_email)) {
-    if (path!=='/upgrade') return redirect('/upgrade');
-    if (!post) return send(200,accessPage('upgrade',user.role,'','',user.access_email));
-    const form=await fields(req);
-    if (!form) return send(400,'Проверьте форму.');
-    return authenticate({purpose:'upgrade',form,user,localTest,send,redirect,res,sessionFlags});
-  }
-  if (path==='/upgrade') return redirect('/');
   if (path==='/reset-password') {
     if (!post) return send(200,accessPage('reset',selectedRole));
     const form=await fields(req);
     if (!form) return send(400,'Проверьте форму.');
-    return authenticate({purpose:'reset',form,user,localTest,send,redirect,res,sessionFlags});
+    return authenticate({purpose:'reset',form,localTest,send,redirect,res,sessionFlags});
   }
-  if (path === '/account/email') return redirect('/account');
   if (path === '/account') {
     if (!user) return redirect('/');
     return account({id:user.id,post,fields,req,send});
@@ -165,7 +156,7 @@ async function handle(req, res) {
     return redirect('/?created=' + result.rows[0].id);
   }
   if (user) return redirect('/');
-  return authenticate({purpose:path.slice(1),form,user,localTest,send,redirect,res,sessionFlags});
+  return authenticate({purpose:path.slice(1),form,localTest,send,redirect,res,sessionFlags});
 }
 
 export async function createHandler() {

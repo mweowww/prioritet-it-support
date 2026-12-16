@@ -56,9 +56,8 @@ export async function account({id,post,fields,req,send}){
     const c=u.profile_change;
     if(!c||digest((f.code||'').trim())!==c.hash||(c.second&&digest((f.second||'').trim())!==c.second))return reply('Проверьте код или запросите новый.',422);
     try{
-      const changed=await db.query(`WITH updated AS (UPDATE staff SET login=coalesce($3,login),notification_email=coalesce($4,notification_email),access_email=coalesce($4,access_email),
-        salt=coalesce($5,salt),password_hash=coalesce($6,password_hash),profile_change=NULL,change_time=NULL,email_code_hash=NULL,pending_email=NULL,
-        reset_digest=NULL,reset_until=NULL WHERE id=$1 AND profile_change->>'hash'=$2 AND change_time>now()-interval '30 minutes' RETURNING id),
+      const changed=await db.query(`WITH updated AS (UPDATE staff SET login=coalesce($3,login),notification_email=coalesce($4,notification_email),
+        salt=coalesce($5,salt),password_hash=coalesce($6,password_hash),profile_change=NULL,change_time=NULL WHERE id=$1 AND profile_change->>'hash'=$2 AND change_time>now()-interval '30 minutes' RETURNING id),
         revoked AS (DELETE FROM sessions USING updated WHERE staff_id=updated.id AND $7)
         SELECT id FROM updated`,[id,c.hash,c.login||null,c.email||null,c.salt||null,c.password_hash||null,!!((c.login && c.login!==u.login)||c.password_hash)]);
       if(!changed.rowCount)return reply('Код устарел.',422);
@@ -70,7 +69,6 @@ export async function account({id,post,fields,req,send}){
   const old=u.notification_email;
   const code=randomBytes(6).toString('hex'), c={hash:digest(code)};
   if(f.action==='password'){
-    if(!old)return reply('Завершите обновление аккаунта.',422);
     if(!f.password||f.password.length<10||f.password.length>128||f.password!==f.repeat)return reply('Введите два одинаковых пароля длиной от 10 до 128 символов.',422);
     c.salt=randomBytes(16).toString('hex');c.password_hash=(await derive(f.password,c.salt,64)).toString('hex');
   }else{

@@ -10,7 +10,7 @@ export function avatar(user) {
 }
 export function layout(title, content, user) {
   const incomplete=user && (!user.first_name || !user.last_name || !user.notification_email || !user.login);
-  const hint=incomplete?'Личный кабинет — заполните обязательные поля ':'Личный кабинет';
+  const hint=incomplete?'Личный кабинет — заполните обязательные поля':'Личный кабинет';
   const account = user ? `<form class="account" method="post" action="/logout"><a class="profile-avatar nav-avatar" href="/account" title="${hint}" aria-label="${hint}">${avatar(user)}${incomplete?'<b class="profile-alert" aria-hidden="true">!</b>':''}</a><span>${esc(user.first_name && user.last_name ? user.first_name+' '+user.last_name : user.login)}</span><button class="quiet">Выйти</button></form>` : '';
   const motion = '<button type="button" class="motion" role="switch" aria-checked="true">Движение<span aria-hidden="true"></span></button>';
   const slots = { title: esc(title), content, account: account || (content.includes('class="ribbons"') ? motion : '') };
@@ -24,11 +24,9 @@ const emailField = '<label>Электронная почта<input type="email" 
 const identifier = '<label>Почта или логин<input name="login" autocomplete="username" maxlength="254" required></label>';
 const passwordField = '<label>Новый пароль<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>';
 
-export function accessPage(purpose, role, message='', challenge='', previousEmail='') {
-  const title = {register:'Подтверждение почты',login:'Вход по коду',reset:'Восстановление пароля',upgrade:'Обновление аккаунта'}[purpose];
+export function accessPage(purpose, role, message='', challenge='') {
+  const title = {register:'Подтверждение почты',login:'Вход по коду',reset:'Восстановление пароля'}[purpose];
   let body = identifier + '<button>Получить код</button>';
-  if (purpose==='upgrade') body = '<p>Выберите логин и подтвердите почту для дальнейшего входа. Ваши заявки сохранятся.</p>'+usernameField+
-    (previousEmail ? `<label>Ваша почта<input name="email" type="email" readonly value="${esc(previousEmail)}"></label>` : emailField)+'<button>Получить код</button>';
   if (challenge) {
     body = `<input type="hidden" name="challenge" value="${esc(challenge)}">
       <p>Введите 8 цифр из письма. Код действует 15 минут. Если письмо не пришло, проверьте папку «Спам», должность и логин.</p>
@@ -36,12 +34,12 @@ export function accessPage(purpose, role, message='', challenge='', previousEmai
       ${purpose==='reset'?passwordField+'<label>Повторите пароль<input name="repeat" type="password" autocomplete="new-password" required></label>':''}
       <button>${purpose==='reset'?'Сохранить пароль':'Подтвердить'}</button>`;
   }
-  const back={register:'/register?role='+role,login:'/?method=code&role='+role,reset:'/reset-password?role='+role,upgrade:'/upgrade'}[purpose];
+  const back={register:'/register?role='+role,login:'/?method=code&role='+role,reset:'/reset-password?role='+role}[purpose];
   return layout(title,`<section class="card access"><h1>${title}</h1>${errorText(message)}
     <form class="fields" method="post" action="/${purpose==='reset'?'reset-password':purpose}">
       <input type="hidden" name="role" value="${role}">${body}</form>
     ${challenge? `<a class="switch" href="${back}">Начать заново</a>`:''}
-    ${purpose==='upgrade'?'<form method="post" action="/logout"><button class="quiet">Выйти</button></form>':`<a class="switch" href="/?role=${role}">Вернуться ко входу</a>`}</section>`);
+    <a class="switch" href="/?role=${role}">Вернуться ко входу</a></section>`);
 }
 
 export function authPage(register, message='', role='teacher', method='password') {

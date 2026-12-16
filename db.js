@@ -99,6 +99,10 @@ export async function initialize() {
       await client.query(readFileSync(new URL('./sql/008-access.sql',import.meta.url),'utf8'));
       await client.query('INSERT INTO schema_migrations(version) VALUES (8)');
     }
+    if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=9')).rowCount) {
+      await client.query(readFileSync(new URL('./sql/009-email.sql',import.meta.url),'utf8'));
+      await client.query('INSERT INTO schema_migrations(version) VALUES (9)');
+    }
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

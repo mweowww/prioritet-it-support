@@ -79,12 +79,8 @@ dd { margin: 0 0 .8rem; white-space: pre-wrap; }
 
 .filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; }
 
-.cabinet-link { display:inline-flex; align-items:center; gap:.45rem; padding:.45rem .8rem; border-radius:.55rem; text-decoration:none; }
-.mail-flag { background:#a82737; color:#fff; border-radius:50%; padding:0 .45rem; font-weight:750; }
 button:disabled { opacity:.6; cursor:default; }
 
-.profile-edit summary {cursor:pointer;font-weight:650;padding:.6rem 0}
-.profile-edit form {margin-block:1rem}
 .fields label:has(input[type=checkbox]) {display:flex;align-items:center;gap:.65rem}
 .fields input[type=checkbox] {width:1.15rem;height:1.15rem;min-height:0;accent-color:#643889}
 .card img[src="/account/photo"] {object-fit:cover;border-radius:50%}
