@@ -1,26 +1,40 @@
-import { ticketAuthorLabel, db, catalogs } from './db.js';
+import { staffLabel, db, catalogs } from './db.js';
 import { queuePage, detailPage } from './work-views.js';
 
-const technicians = async current => (await db.query("SELECT id,login,state FROM staff WHERE role='technician' AND (state='active' OR id=$1) ORDER BY login",[current])).rows;
+const technicians = async current => (await db.query(`SELECT id,${staffLabel('staff')} AS label,state FROM staff WHERE role='technician' AND (state='active' OR id=$1) ORDER BY login`,[current])).rows;
 const ticketSource = `FROM tickets t JOIN staff author ON author.id=t.staff_id
   LEFT JOIN staff assignee ON assignee.id=t.assignee_id`;
-const ticketFields = `t.*, ${ticketAuthorLabel} AS author, assignee.login AS assignee`;
+const ticketFields = `t.*, ${staffLabel('author')} AS author, ${staffLabel('assignee')} AS assignee`;
 
 export async function queueRevision() {
   const result = await db.query('SELECT COALESCE(sum(version),0)::text AS revision FROM tickets');
   return result.rows[0].revision;
 }
 
-export async function showQueue(user, params) {
-  const revision = await queueRevision();
+export function ticketFilter(user, params) {
   const filter = Object.fromEntries(['status','priority','category','place','author','q'].map(key => [key, (params.get(key) || '').trim()]));
   filter.scope = params.get('scope') || '';
-  const result = await db.query(`SELECT ${ticketFields} ${ticketSource}
-    WHERE ($1='' OR t.status=$1) AND ($2='' OR t.priority=$2) AND ($3='' OR t.category=$3)
-      AND strpos(lower(t.location),lower($4))>0 AND strpos(lower(${ticketAuthorLabel}),lower($5))>0
+  let assignee = null;
+  if (user.role === 'admin' && /^[1-9]\d{0,9}$/.test(filter.scope)) {
+    assignee = filter.scope;
+  } else if (user.role === 'technician' && filter.scope === 'mine') {
+    assignee = String(user.id);
+  } else if (filter.scope !== 'free') {
+    filter.scope = '';
+  }
+  const where = `    WHERE ($1='' OR t.status=$1) AND ($2='' OR t.priority=$2) AND ($3='' OR t.category=$3)
+      AND strpos(lower(t.location),lower($4))>0 AND strpos(lower(${staffLabel('author')}),lower($5))>0
       AND strpos(lower(concat_ws(' ',t.id,t.subject,t.description)),lower($6))>0
-      AND ($7 <> 'mine' OR t.assignee_id=$8) AND ($7 <> 'free' OR t.assignee_id IS NULL)
-    ORDER BY t.id DESC`, [...Object.values(filter),user.id]);
+      AND ($7 <> 'free' OR t.assignee_id IS NULL)
+      AND ($8::text IS NULL OR t.assignee_id::text=$8)
+    ORDER BY t.id DESC`;
+  return {filter, where, values: [...Object.values(filter),assignee]};
+}
+
+export async function showQueue(user, params) {
+  const revision = await queueRevision();
+  const {filter,where,values} = ticketFilter(user,params);
+  const result = await db.query(`SELECT ${ticketFields} ${ticketSource} ${where}`,values);
   return queuePage(user,result.rows,filter,revision,await catalogs());
 }
 
@@ -33,19 +47,19 @@ export async function ticketWorkflow({id, user, post, form, send, redirect}) {
     const {rows} = await db.query(`SELECT ${ticketFields} ${ticketSource}
       WHERE t.id=$1 AND ($2 OR t.staff_id=$3)`, [id,staff,user.id]);
     if (!rows.length) return send(404,'Заявка не найдена');
-    const notes = await db.query(`SELECT c.id,c.author_id,c.hidden_from_admin,c.body,c.internal,c.created_at,${ticketAuthorLabel} AS author FROM ticket_comments c
+    const notes = await db.query(`SELECT c.id,c.author_id,c.hidden_from_admin,c.body,c.internal,c.created_at,${staffLabel('author')} AS author FROM ticket_comments c
       JOIN staff author ON author.id=c.author_id WHERE c.ticket_id=$1 AND ($2 OR NOT c.internal)
         AND (NOT $3 OR NOT c.hidden_from_admin)
         AND NOT EXISTS (SELECT 1 FROM dismissed_notes d WHERE d.comment_id=c.id AND d.staff_id=$4)
       ORDER BY c.id`,[id,staff,admin,user.id]);
     const history = await db.query(`SELECT h.event_type,h.status,h.priority,h.recorded_at,
-      actor.login AS actor, assignee.login AS assignee FROM ticket_history h
+      ${staffLabel('actor')} AS actor, ${staffLabel('assignee')} AS assignee FROM ticket_history h
       LEFT JOIN staff actor ON actor.id=h.actor_id LEFT JOIN staff assignee ON assignee.id=h.assignee_id
       WHERE h.ticket_id=$1 ORDER BY h.id`,[id]);
     return send(code,detailPage(user,rows[0],notes.rows,staff ? await technicians(rows[0].assignee_id) : [],message,lists,history.rows));
   }
   if (!post) return show();
-  if (tech && user.state !== 'active') return show(403,'Профиль заморожен. Заявка доступна для просмотра.');
+  if (user.state !== 'active') return show(403,'Профиль заморожен. Заявка доступна для просмотра.');
   if (['visibility','dismiss'].includes(form.action)) {
     if (!staff || !/^[1-9]\d{0,18}$/.test(form.entry||'')) return send(403,'Недостаточно прав');
     const eligible = `SELECT c.id FROM ticket_comments c JOIN tickets t ON t.id=c.ticket_id
@@ -53,7 +67,7 @@ export async function ticketWorkflow({id, user, post, form, send, redirect}) {
       WHERE c.ticket_id=$1 AND c.id::text=$2 AND
         ((viewer.role='technician' AND (c.author_id=viewer.id OR t.assignee_id=viewer.id))
           OR (viewer.role='admin' AND NOT c.hidden_from_admin AND $4))
-        AND (NOT $4 OR c.internal) FOR SHARE OF viewer,t`;
+        AND c.internal FOR SHARE OF viewer,t`;
     const dismiss=form.action==='dismiss';
     const args=[id,form.entry,user.id,dismiss];
     if (dismiss) {
@@ -91,14 +105,12 @@ export async function ticketWorkflow({id, user, post, form, send, redirect}) {
   let conflict=false;
   try {
     await client.query('BEGIN');
-    if (staff) {
-      const locked = await client.query("SELECT id,state,role FROM staff WHERE id IN ($1,$2) ORDER BY id FOR SHARE",[user.id,assignee]);
-      if (!locked.rows.some(s => s.id===user.id && s.state==='active')) {
-        await client.query('ROLLBACK'); return send(403,'Изменения недоступны для этого профиля.');
-      }
-      if (assignee && !locked.rows.some(s=>String(s.id)===assignee && s.role==='technician' && s.state==='active')) {
-        await client.query('ROLLBACK'); return send(422,'Выберите активного исполнителя.');
-      }
+    const locked = await client.query("SELECT id,state,role FROM staff WHERE id IN ($1,$2) ORDER BY id FOR SHARE",[user.id,assignee]);
+    if (!locked.rows.some(s => s.id===user.id && s.state==='active')) {
+      await client.query('ROLLBACK'); return send(403,'Изменения недоступны для этого профиля.');
+    }
+    if (assignee && !locked.rows.some(s=>String(s.id)===assignee && s.role==='technician' && s.state==='active')) {
+      await client.query('ROLLBACK'); return send(422,'Выберите активного исполнителя.');
     }
     const record = (await client.query('SELECT version FROM tickets WHERE id=$1 AND ($2 OR staff_id=$3) FOR UPDATE',[id,staff,user.id])).rows[0];
     if (!record) { await client.query('ROLLBACK'); return send(404,'Заявка не найдена'); }
@@ -111,7 +123,7 @@ export async function ticketWorkflow({id, user, post, form, send, redirect}) {
         } else await client.query('UPDATE tickets SET status=$2, priority=$3, assignee_id=$4 WHERE id=$1',[id,form.status,form.priority,assignee]);
       }
       for (const [body,hidden] of admin ? [] : [[comment,false],[internal,true]]) {
-        if (body) await client.query('INSERT INTO ticket_comments(ticket_id,author_id,body,internal,hidden_from_admin) VALUES($1,$2,$3,$4,$5)',[id,user.id,body,hidden,tech && form[hidden?'hide_internal':'hide_comment']==='on']);
+        if (body) await client.query('INSERT INTO ticket_comments(ticket_id,author_id,body,internal,hidden_from_admin) VALUES($1,$2,$3,$4,$5)',[id,user.id,body,hidden,tech && hidden && form.hide_internal==='on']);
       }
       await client.query('UPDATE tickets SET version=version+1 WHERE id=$1',[id]);
     }

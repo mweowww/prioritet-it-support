@@ -7,7 +7,7 @@ import {deliver} from './mail.js';
 
 const derive=promisify(scrypt);
 const digest=value=>createHash('sha256').update(value).digest('hex');
-const choices={teacher:{assigned:'Назначение исполнителя',status:'Изменение статуса',message:'Ответ ИТ-службы'},technician:{created:'Новые заявки',message:'Сообщения преподавателей'},admin:{created:'Новые заявки',assigned:'Назначение исполнителей',technician_registered:'Регистрация системного администратора',status:'Изменение статуса заявки',message:'Сообщения и внутренние заметки по заявкам'}};
+const choices={teacher:{assigned:'Назначение исполнителя',status:'Изменение статуса',message:'Ответ ИТ-службы'},technician:{created:'Новые заявки',message:'Сообщения преподавателей'},admin:{created:'Новые заявки',assigned:'Назначение исполнителей',technician_registered:'Регистрация системного администратора',teacher_registered:'Регистрация преподавателя',status:'Изменение статуса заявки',message:'Сообщения и внутренние заметки по заявкам'}};
 const input=(label,name,value='',attributes='')=>`<label>${label}<input name="${name}" value="${esc(value)}" ${attributes}></label>`;
 const form=(action,body,button='Сохранить')=>`<form method="post" action="/account" class="fields"><input type="hidden" name="action" value="${action}">${body}<button type="submit">${button}</button></form>`;
 const displayed=value=>`<span class="profile-display">${esc(value||'Не указано')}</span><small class="edit-state" hidden>Редактирование</small>`;

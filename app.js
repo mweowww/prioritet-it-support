@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { authenticate } from './access.js';
 import { db, initialize, catalogs, localDatabase } from './db.js';
-import { authPage, accessPage, dashboard, ticketPage, roles, layout } from './views.js';
+import { authPage, accessPage, dashboard, ticketPage, roles } from './views.js';
 
 import { wakeMailer } from './mail.js';
 import { account } from './profile.js';
@@ -17,6 +17,7 @@ if (publicOrigin && (publicOrigin.protocol !== 'https:' || publicOrigin.href !==
 const sessionFlags = 'Path=/; HttpOnly; SameSite=Lax' + (publicOrigin ? '; Secure' : '');
 
 const css = await readFile(new URL('./public/style.css', import.meta.url));
+const loginScript = await readFile(new URL('./public/login.js', import.meta.url));
 const profileScript = await readFile(new URL('./public/profile.js', import.meta.url));
 const queueScript = await readFile(new URL('./public/queue.js', import.meta.url));
 const brandAssets = new Map();
@@ -65,11 +66,13 @@ async function handle(req, res) {
   if (post && req.headers.origin !== (publicOrigin?.origin ?? `http://${host}`)) return send(403, 'Обновите страницу и повторите отправку.');
   if (!post && !['GET', 'HEAD'].includes(req.method)) return send(405, 'Метод недоступен');
   if (!post && brandAssets.has(path)) {
+    if (path === '/brand/prioritet.png') res.setHeader('Cache-Control', 'public, max-age=3600');
     const { content, type } = brandAssets.get(path);
     return send(200, content, type);
   }
   if (!post && path === '/style.css') return send(200, css, 'text/css; charset=utf-8');
   if (!post && path === '/queue.js') return send(200,queueScript,'text/javascript; charset=utf-8');
+  if (!post && path === '/login.js') return send(200,loginScript,'text/javascript; charset=utf-8');
   if (!post && path === '/profile.js') return send(200,profileScript,'text/javascript; charset=utf-8');
   const key = /(?:^|;\s*)session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
   const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state,s.first_name,s.last_name,length(s.avatar)>0 AS has_photo,s.department,s.notification_email FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
@@ -99,7 +102,7 @@ async function handle(req, res) {
     return teamProfile({id:profile[1],user,post,form,send,redirect});
   }
   if (!post && path === '/profile/state') {
-    if (user?.role !== 'technician') return send(403,'Недостаточно прав');
+    if (!user) return send(403,'Недостаточно прав');
     return send(200,user.state,'text/plain; charset=utf-8');
   }
   if (!post && path === '/queue/revision') {
@@ -111,7 +114,7 @@ async function handle(req, res) {
     if (!user) {
       return send(200, authPage(false, '', selectedRole,endpoint.searchParams.get('method')==='code'?'code':'password'));
     }
-    if (user.role === 'admin') return send(200, await adminHome(user));
+    if (user.role === 'admin') return send(200, await adminHome(user,endpoint.searchParams));
     if (user.role === 'technician') return send(200, await showQueue(user,endpoint.searchParams));
     const tickets = await db.query('SELECT * FROM tickets WHERE staff_id=$1 ORDER BY id DESC', [user.id]);
     return send(200, dashboard(user, tickets.rows, endpoint.searchParams.get('created')));
@@ -128,12 +131,9 @@ async function handle(req, res) {
     if (user) return redirect('/');
     const role = endpoint.searchParams.get('role') ?? 'teacher';
     if (!Object.hasOwn(roles, role)) return send(422, 'Недопустимая должность.');
-    if (role !== 'teacher' && !localTest) {
-      return send(200, layout('Регистрация', `<section class="card"><h1>${roles[role]}</h1><p>Для регистрации обратитесь в ИТ-службу центра.</p><a class="switch" href="/?role=${role}">Уже есть аккаунт? Войти</a></section>`));
-    }
-    return send(200, authPage(true, '', role));
+    return send(200, authPage(true, '', role, 'password', localTest));
   }
-  if (!post && path === '/tickets/new') return user ? send(200, ticketPage(user, await catalogs(), {department:user.department})) : redirect('/');
+  if (!post && path === '/tickets/new') return user?.state==='active' ? send(200, ticketPage(user, await catalogs(), {department:user.department})) : redirect('/');
   if (!post || !['/register','/login','/logout','/tickets'].includes(path)) return send(404, 'Страница не найдена');
   const form = await fields(req);
   if (!form) return send(400, 'Не удалось прочитать форму.');
@@ -144,6 +144,7 @@ async function handle(req, res) {
   }
   if (path === '/tickets') {
     if (!user) return redirect('/');
+    if (user.state!=='active') return send(403,'Профиль заморожен. Доступен только просмотр заявок.');
     const lists = await catalogs();
     const limits = { subject:150, department:100, location:100, description:4000 };
     const invalid = Object.entries(limits).some(([field, max]) => !form[field]?.trim() || form[field].length > max);
@@ -151,8 +152,11 @@ async function handle(req, res) {
       return send(422, ticketPage(user, lists, form, 'Проверьте поля заявки и выберите категорию и приоритет.'));
     }
     const values = [user.id, form.form_id, form.subject.trim(), form.category, form.department.trim(), form.location.trim(), form.priority, form.description.trim()];
-    const result = await db.query(`INSERT INTO tickets (staff_id,form_id,subject,category,department,location,priority,description)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (staff_id,form_id) DO UPDATE SET form_id=excluded.form_id RETURNING id`, values);
+    const result = await db.query(`WITH owner AS (
+      SELECT id FROM staff WHERE id=$1 AND role='teacher' AND state='active' FOR SHARE
+    ) INSERT INTO tickets (staff_id,form_id,subject,category,department,location,priority,description)
+      SELECT id,$2,$3,$4,$5,$6,$7,$8 FROM owner ON CONFLICT (staff_id,form_id) DO UPDATE SET form_id=excluded.form_id RETURNING id`, values);
+    if (!result.rowCount) return send(403,'Изменения недоступны для этого профиля.');
     return redirect('/?created=' + result.rows[0].id);
   }
   if (user) return redirect('/');

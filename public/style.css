@@ -38,7 +38,7 @@ summary strong { display: block; }
 .ticket summary::after, .timeline summary::after { content: "+"; color: var(--purple); font-size: 1.4rem; }
 .ticket summary::after { position: absolute; right: 0; }
 details[open] > summary::after { content: "−"; }
-.status, .private, .priority, .late { font-size: .87rem; font-weight: 600; border-radius: .5rem; padding: .2rem .65rem; }
+.status, .priority, .late { font-size: .87rem; font-weight: 600; border-radius: .5rem; padding: .2rem .65rem; }
 .status, .notice { color: #52346b; background: #efe6f5; }
 .status[data-status="Ожидает"], .level-2 { color: #70421a; background: #ffead5; }
 .status[data-status="Решена"] { color: #295740; background: #e8f3ec; }
@@ -49,7 +49,7 @@ details[open] > summary::after { content: "−"; }
 .filter-grid, .pair { display: grid; gap: 1rem; }
 .filter-grid { grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
 .pair { grid-template-columns: repeat(2,minmax(0,1fr)); }
-.ticketform { max-width: 54rem; }
+.ticketform { width: 100%; }
 dt { font-weight: 650; }
 dd { margin: 0 0 .8rem; white-space: pre-wrap; }
 .facts dl { display: grid; grid-template-columns: minmax(9rem, 1fr) 3fr; gap: .7rem 1.5rem; margin-bottom: 0; }
@@ -62,11 +62,15 @@ dd { margin: 0 0 .8rem; white-space: pre-wrap; }
 .timeline li::marker { color: var(--purple); }
 .timeline small { display: block; }
 .timeline p { margin: .2rem 0; }
+.timeline > p + form { padding-top: 6px; }
 .conversation ol { padding: 0; list-style: none; }
-.conversation li { padding: 1rem; margin-bottom: .55rem; border-radius: .65rem; background: #f5f1f7; }
+.conversation li { padding: 1rem; margin-bottom: .55rem; border-radius: .65rem; border-left: 3px solid var(--note-accent); }
 .conversation li p { margin-bottom: 0; white-space: pre-wrap; }
-.conversation .note-internal { background: #fff2e7; border-left: 3px solid var(--orange); }
-.private { background: #ffdebf; color: #733c1d; }
+.note-public { background: #f5f1f7; --note-accent: #9456b6; --note-ink: #693692; }
+.note-support { background: #e2f4fb; --note-accent: #1683ad; --note-ink: #125574; }
+.note-internal { background: #fff2e7; --note-accent: var(--orange); --note-ink: #91410e; }
+.conversation li strong, .note-label { color: var(--note-ink); }
+.note-label { display: inline-block; font-size: .87rem; margin-inline-start: .4rem; }
 @media (max-width: 46rem) {
   .auth, .pair { grid-template-columns: 1fr; }
   .auth .intro { padding: 1.5rem; }
@@ -93,6 +97,8 @@ button:disabled { opacity:.6; cursor:default; }
 .photo-tools {display:flex;align-items:center;gap:1rem}
 button.photo-picker {width:88px;height:88px;border-radius:50%;padding:0;background:#f6f3f9;color:#654d77}
 .photo-picker canvas {position:absolute;inset:0}
+.field-error {color:#a72944;font-weight:600}
+.outlined.editing:has([aria-invalid="true"]), .fields label input[aria-invalid="true"] {border-color:#a72944;box-shadow:0 0 0 1px #a72944}
 .profile-row {display:grid;gap:.35rem}
 .profile-row label,.profile-row>span {font-weight:600}
 .star {color:#a72944}
@@ -111,6 +117,7 @@ button.photo-picker {width:88px;height:88px;border-radius:50%;padding:0;backgrou
 .note-actions,.note-actions form,.hide-comment {display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
 .note-actions {justify-content:flex-end;gap:.75rem}
 .hide-comment input {width:1rem;height:1rem}
+.note-actions form {column-gap:calc(.45rem + 5px)}
 .note-actions button {padding:.35rem .65rem;font-size:.85rem}
 
 .bar:has(.motion) {gap:.4rem}
@@ -126,4 +133,24 @@ html[data-motion=off] .ribbons i {animation-play-state:paused}
 
 .access {max-width:36rem;margin:auto}
 .access h1 {font-size:clamp(1.55rem,4vw,2.2rem);overflow-wrap:anywhere}
+.auth [hidden] {display:none}
 .auth .roles + .roles {margin-top:1rem}
+
+.admin-filter summary { width: fit-content; gap: .6rem; color: var(--purple); font-weight: 600; }
+.admin-filter summary::after { content: ""; width: .45rem; height: .45rem; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.admin-filter[open] summary::after { content: ""; transform: rotate(225deg); }
+.admin-filter[open] summary span:first-child, .admin-filter:not([open]) summary span:last-child { display: none; }
+.admin-filter form { margin-top: 1rem; }
+.admin-filter label { min-width: 0; }
+#tickets { scroll-margin-top: 1rem; }
+
+.overview-card { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
+.overview-card select {
+  font: inherit; font-size: min(1em, 6.1cqi); letter-spacing: inherit;
+  padding: .2rem 0 .45rem; border: 0; border-bottom: 1px solid var(--line);
+  border-radius: 0; cursor: pointer;
+}
+.overview-card select:hover { border-color: currentColor; }
+.overview-card option { font-size: 1rem; font-weight: 400; }
+.overview-card:has(option:first-child:checked) > div:last-child,
+.overview-card:has(option:last-child:checked) > div:first-of-type { display: none; }

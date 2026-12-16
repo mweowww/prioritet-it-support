@@ -12,9 +12,10 @@ if (!connectionString) {
 }
 export const localDatabase = ['localhost','127.0.0.1','[::1]'].includes(new URL(connectionString).hostname);
 export const db = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
-export const ticketAuthorLabel = `CASE WHEN author.first_name <> '' AND author.last_name <> ''
-  THEN concat(author.first_name, ' ', author.last_name, ' (', author.login, ')')
-  ELSE author.login END`;
+// Только внутренние псевдонимы таблицы staff из SQL-запросов.
+export const staffLabel = alias => `CASE WHEN ${alias}.first_name <> '' AND ${alias}.last_name <> ''
+  THEN concat(${alias}.first_name, ' ', ${alias}.last_name, ' (', ${alias}.login, ')')
+  ELSE ${alias}.login END`;
 export async function initialize() {
   const client = await db.connect();
   try {
@@ -102,6 +103,15 @@ export async function initialize() {
     if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=9')).rowCount) {
       await client.query(readFileSync(new URL('./sql/009-email.sql',import.meta.url),'utf8'));
       await client.query('INSERT INTO schema_migrations(version) VALUES (9)');
+    }
+    if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=10')).rowCount) {
+      await client.query(`UPDATE ticket_comments SET hidden_from_admin=false WHERE NOT internal AND hidden_from_admin;
+        ALTER TABLE ticket_comments ADD CONSTRAINT only_internal_can_be_hidden CHECK (internal OR NOT hidden_from_admin);
+        INSERT INTO schema_migrations(version) VALUES (10)`);
+    }
+    if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=11')).rowCount) {
+      await client.query(readFileSync(new URL('./sql/011-registration-mail.sql',import.meta.url),'utf8'));
+      await client.query('INSERT INTO schema_migrations(version) VALUES (11)');
     }
     await client.query('COMMIT');
   } catch (error) {

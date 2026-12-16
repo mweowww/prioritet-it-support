@@ -53,8 +53,11 @@ async function drain() {
     try {
       const allowed=await db.query("SELECT id FROM staff WHERE id=$1 AND notification_email=$2 AND state='active' AND ($3::text IS NULL OR NOT($3=ANY(muted))) AND EXISTS (SELECT 1 FROM mail_outbox WHERE id=$4)",[job.staff_id,job.destination,job.event_type,job.id]);
       if (allowed.rowCount) {
-        const registration=job.event_type==='technician_registered';
-        const subject=(registration?'Новый системный администратор':'Заявка № '+job.ticket_id)+' · ИТ-поддержка';
+        const registration=job.ticket_id===null;
+        const title=registration
+          ? (job.event_type==='teacher_registered'?'Новый преподаватель':'Новый системный администратор')
+          : 'Заявка № '+job.ticket_id;
+        const subject=title+' · ИТ-поддержка';
         const path=registration?'/':'/tickets/'+job.ticket_id;
         await deliver(job.id,job.destination,subject,job.summary+'\n'+new URL(path,origin).href);
       }

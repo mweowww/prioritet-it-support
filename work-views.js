@@ -16,7 +16,23 @@ function claimButton(ticket) {
     <button name="action" value="claim">Принять в работу</button></form>`;
 }
 
-export function queuePage(user,rows,f,revision,{categories,priorities,statuses}) {
+export function filterForm(f,{categories,priorities,statuses},team) {
+  const target = team ? '/#tickets' : '/';
+  const scopes = team ? team.map(person=>[person.id,person.label]) : [['mine','Назначены мне']];
+  scopes.push(['free','Без исполнителя']);
+  return `<form class="card fields" method="get" action="${target}">
+    <label>Поиск по заявкам<input type="search" name="q" value="${esc(f.q)}" placeholder="Номер, тема или описание"></label>
+    <div class="filter-grid">${select('Назначение','scope',scopes,f.scope,'Все заявки')}
+    ${select('Статус','status',statuses,f.status,'Все статусы')}
+    ${select('Приоритет','priority',priorities,f.priority,'Все приоритеты')}
+    ${select('Категория','category',categories,f.category,'Все категории')}
+    <label>Кабинет или место<input name="place" value="${esc(f.place)}"></label>
+    <label>Автор заявки<input name="author" value="${esc(f.author)}"></label></div>
+    <div class="filter-actions"><button>Применить</button> <a href="${target}">Сбросить</a></div></form>`;
+}
+
+export function queuePage(user,rows,f,revision,lists) {
+  const {priorities} = lists;
   const cards = rows.map(t => {
     const overdue = !['Решена','Отклонена'].includes(t.status) && Date.now()-t.created_at.getTime()>=86400000;
     const level = priorities.indexOf(t.priority);
@@ -27,15 +43,7 @@ export function queuePage(user,rows,f,revision,{categories,priorities,statuses})
     <p>${esc(t.author)} · ${esc(t.assignee || 'Исполнитель не назначен')}</p>${user.state==='frozen' ? '' : claimButton(t)}</article>`;
   }).join('');
   return layout('Очередь заявок',`<p class="overline">Кабинет системного администратора</p><h1>Очередь заявок</h1>${user.state==='frozen' ? '<p class="notice">Профиль заморожен. Доступен только просмотр заявок.</p>' : ''}
-    <form class="card fields" method="get" action="/">
-    <label>Поиск по заявкам<input type="search" name="q" value="${esc(f.q)}" placeholder="Номер, тема или описание"></label>
-    <div class="filter-grid">${select('Назначение','scope',[['mine','Назначены мне'],['free','Без исполнителя']],f.scope,'Все заявки')}
-    ${select('Статус','status',statuses,f.status,'Все статусы')}
-    ${select('Приоритет','priority',priorities,f.priority,'Все приоритеты')}
-    ${select('Категория','category',categories,f.category,'Все категории')}
-    <label>Кабинет или место<input name="place" value="${esc(f.place)}"></label>
-    <label>Автор заявки<input name="author" value="${esc(f.author)}"></label></div>
-    <div class="filter-actions"><button>Применить</button> <a href="/">Сбросить</a></div></form>
+    ${filterForm(f,lists)}
     <p id="queue-update" class="notice" role="status" data-revision="${esc(revision)}" hidden>Очередь изменилась. <a href="">Обновить список</a></p>
     <script src="/queue.js" data-state="${esc(user.state)}" defer></script>
     ${cards || '<p class="empty">Заявок по выбранным условиям пока нет.</p>'}`,user);
@@ -58,17 +66,23 @@ export function detailPage(user,t,comments,team,message,{statuses,priorities},hi
   const tech=user.role==='technician';
   const admin=user.role==='admin';
   const readOnly=user.state==='frozen' || admin;
-  const assigneeSelect=select('Исполнитель','assignee',team.map(s=>[s.id,s.login + (s.state!=='active' ? ' (недоступен)' : s.id===user.id ? ' (я)' : '')]),t.assignee_id,'Не назначен');
+  const assigneeSelect=select('Исполнитель','assignee',team.map(s=>[s.id,s.label + (s.state!=='active' ? ' (недоступен)' : s.id===user.id ? ' (я)' : '')]),t.assignee_id,'Не назначен');
   const hideBox=(name,checked=false)=>`<label class="hide-comment"><input type="checkbox" name="${name}" ${checked?'checked':''}> Скрыть от главного администратора</label>`;
   function noteActions(note) {
+    if (!note.internal) return '';
     const canManage=tech && !readOnly && (note.author_id===user.id || t.assignee_id===user.id);
     const entry=`<input type="hidden" name="entry" value="${note.id}">`;
-    const visibility=canManage?`<form method="post">${entry}${hideBox('hidden',note.hidden_from_admin)}<button name="action" value="visibility">Сохранить видимость</button></form>`:'';
-    const dismiss=note.internal && (canManage || admin)?`<form method="post">${entry}<button name="action" value="dismiss">Убрать у себя</button></form>`:'';
+    const visibility=canManage?`<form method="post">${entry}${hideBox('hidden',note.hidden_from_admin)}<button name="action" value="visibility">Сохранить</button></form>`:'';
+    const dismiss=canManage || admin?`<form method="post">${entry}<button name="action" value="dismiss">Убрать у себя</button></form>`:'';
     return visibility || dismiss ? `<div class="note-actions">${visibility}${dismiss}</div>`:'';
   }
-  const notes=comments.map(n => `<li class="${n.internal ? 'note-internal' : 'note-public'}"><strong>${esc(n.author)}</strong> · ${date(n.created_at)}
-    ${n.internal ? '<b class="private">Для ИТ-службы</b>' : ''}<p>${esc(n.body)}</p>${noteActions(n)}</li>`).join('');
+  const notes=comments.map(n => {
+    const reply = !n.internal && n.author_id !== t.staff_id;
+    const style = n.internal ? 'note-internal' : reply ? 'note-support' : 'note-public';
+    const label = n.internal ? 'Внутренняя заметка' : reply ? 'ИТ-служба' : 'Преподаватель';
+    return `<li class="${style}"><strong>${esc(n.author)}</strong> · ${date(n.created_at)}
+      <b class="note-label">${label}</b><p>${esc(n.body)}</p>${noteActions(n)}</li>`;
+  }).join('');
   const controls = tech ? `<div class="pair">${select('Статус','status',statuses,t.status)}
     ${select('Приоритет','priority',priorities,t.priority)}</div>
     ${assigneeSelect}` : '';
@@ -89,8 +103,7 @@ export function detailPage(user,t,comments,team,message,{statuses,priorities},hi
     ${readOnly ? '' : `<form method="post" action="/tickets/${t.id}" class="fields">
     <input type="hidden" name="version" value="${t.version}">${controls}
     <label>${tech ? 'Ответ педагогу' : 'Сообщение исполнителю'}<textarea rows="3" name="comment" maxlength="4000" ${tech ? '' : 'required'}></textarea></label>
-    ${tech ? hideBox('hide_comment') : ''}
     ${tech ? '<label>Внутренняя заметка для ИТ-службы<textarea rows="2" name="internal" maxlength="4000"></textarea></label>'+hideBox('hide_internal') : ''}
     <div><button>${tech ? 'Сохранить изменения' : 'Отправить сообщение'}</button></div></form>`}</section>
-    ${tech ? `<script src="/queue.js" data-state="${esc(user.state)}" defer></script>` : ''}`,user);
+    ${!admin ? `<script src="/queue.js" data-state="${esc(user.state)}" defer></script>` : ''}`,user);
 }

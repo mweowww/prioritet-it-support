@@ -22,7 +22,7 @@ export async function authenticate({purpose,form,localTest,send,redirect,res,ses
   const challenge=form.challenge;
   const fail=(message,status=422)=> {
     if (challenge || purpose==='reset') return send(status,accessPage(purpose,role,message,challenge));
-    return send(status,authPage(purpose==='register',message,role,form.method==='code'?'code':'password'));
+    return send(status,authPage(purpose==='register',message,role,form.method==='code'?'code':'password',localTest));
   };
   async function signIn(id) {
     const token=randomBytes(32).toString('hex');
@@ -87,9 +87,15 @@ export async function authenticate({purpose,form,localTest,send,redirect,res,ses
     const first=form.first_name?.trim(),last=form.last_name?.trim();
     if (!first || !last || first.length>80 || last.length>80 || !validPassword(form.password)) return fail('Проверьте имя, фамилию и длину пароля.');
     Object.assign(payload,{login,first,last},await credentials(form.password));
+  } else if (purpose==='reset') {
+    if (!validEmail(email)) return fail('Введите адрес электронной почты, указанный в профиле.');
+    const {rows:[record]}=await db.query(`SELECT id,notification_email FROM staff
+      WHERE role=$1 AND state<>'deleted' AND notification_email=$2`,[role,email]);
+    id=record?.id;
+    email=record?.notification_email;
   } else {
     if (!validLogin(login) && !validEmail(login)) return fail('Введите почту или логин.');
-    const passwordMode=purpose==='login' && form.method!=='code';
+    const passwordMode=form.method!=='code';
     const {rows:[record]}=await db.query(`SELECT id,salt,password_hash,notification_email FROM staff
       WHERE role=$1 AND state<>'deleted' AND (notification_email=$2 OR login=$2)`,[role,login]);
     if (passwordMode) {
