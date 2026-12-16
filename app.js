@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { db, initialize, catalogs, localDatabase } from './db.js';
 import { authPage, resetPage, dashboard, ticketPage, roles, layout } from './views.js';
 
-import { mailReady, wakeMailer } from './mail.js';
+import { deliver, mailReady, wakeMailer } from './mail.js';
 import { account } from './profile.js';
 import { adminHome, teamProfile } from './admin.js';
 import { showQueue, ticketWorkflow, queueRevision } from './workflow.js';
@@ -81,12 +81,34 @@ async function handle(req, res) {
   const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state,s.first_name,s.last_name,length(s.avatar)>0 AS has_photo,s.department,s.notification_email,s.pending_email,s.email_code_hash IS NOT NULL AS awaiting_code FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
 
   if (path === '/reset-password') {
-    const page = message => resetPage(localTest, message);
-    if (!post) return send(200,page());
+    if (!post) return send(200,resetPage(localTest,'',endpoint.searchParams.get('step')==='code' ? 'code' : 'login'));
     const form = await fields(req);
+    if (!localTest && form?.action==='request') {
+      const login=normalizeLogin((form.login || '').trim());
+      if (!login) return send(422,resetPage(false,'Проверьте логин. Введите адрес почты или телефон с кодом страны.'));
+      if (!mailReady) return send(503,resetPage(false,'Отправка писем временно недоступна. Обратитесь в ИТ-службу.'));
+      const code=randomBytes(8).toString('hex');
+      const hash=digest(code);
+      const {rows:[owner]}=await db.query(`UPDATE staff
+        SET reset_digest=$2, reset_until=now()+interval '15 minutes'
+        WHERE login=$1 AND state<>'deleted' AND (notification_email IS NOT NULL OR login LIKE '%@%')
+          AND (reset_until IS NULL OR reset_until<=now()+interval '14 minutes')
+        RETURNING id,coalesce(notification_email,login) AS destination`,[login,hash]);
+      if (owner) {
+        try {
+          await deliver(randomUUID(),owner.destination,'Восстановление пароля · Приоритет',
+            'Код восстановления: '+code+'\nДействует 15 минут. Если вы не запрашивали смену пароля, просто проигнорируйте письмо.');
+        } catch {
+          await db.query('UPDATE staff SET reset_digest=NULL,reset_until=NULL WHERE id=$1 AND reset_digest=$2',[owner.id,hash]);
+          return send(503,resetPage(false,'Не удалось отправить письмо. Повторите попытку позже.'));
+        }
+      }
+      return redirect('/reset-password?step=code');
+    }
+    const page = message => resetPage(localTest,message,'code');
     const password = form?.password || '';
     if (password.length < 10 || password.length > 128) return send(422,page('Введите пароль длиной от 10 до 128 символов.'));
-    if (localTest && password !== form.repeat) return send(422,page('Пароли не совпадают.'));
+    if (password !== form.repeat) return send(422,page('Пароли не совпадают.'));
     const identifier = localTest ? normalizeLogin((form.login || '').trim()) : digest((form.code || '').trim());
     const match = localTest ? 'login=$1' : 'reset_digest=$1 AND reset_until>now()';
     const valid = match + " AND state<>'deleted'";
@@ -95,7 +117,7 @@ async function handle(req, res) {
     const salt = randomBytes(16).toString('hex');
     const hash = (await deriveKey(password,salt,64)).toString('hex');
     const result = await db.query(`WITH changed AS (UPDATE staff SET salt=$2,password_hash=$3,
-      reset_digest=NULL,reset_until=NULL WHERE ${valid} RETURNING id),
+      reset_digest=NULL,reset_until=NULL,profile_change=NULL,change_time=NULL WHERE ${valid} RETURNING id),
       revoked AS (DELETE FROM sessions USING changed WHERE staff_id=changed.id)
       SELECT id FROM changed`,[identifier,salt,hash]);
     if (!result.rowCount) return invalid();

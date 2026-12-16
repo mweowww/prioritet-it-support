@@ -12,7 +12,8 @@ export function layout(title, content, user) {
   const incomplete=user && (!user.first_name || !user.last_name || !user.notification_email || !user.login);
   const hint=incomplete?'Личный кабинет — заполните обязательные поля или подтвердите почту':'Личный кабинет';
   const account = user ? `<form class="account" method="post" action="/logout"><a class="profile-avatar nav-avatar" href="/account" title="${hint}" aria-label="${hint}">${avatar(user)}${incomplete?'<b class="profile-alert" aria-hidden="true">!</b>':''}</a><span>${esc(user.first_name && user.last_name ? user.first_name+' '+user.last_name : user.login)}</span><button class="quiet">Выйти</button></form>` : '';
-  const slots = { title: esc(title), content, account };
+  const motion = '<button type="button" class="motion" role="switch" aria-checked="true">Движение<span aria-hidden="true"></span></button>';
+  const slots = { title: esc(title), content, account: account || (content.includes('class="ribbons"') ? motion : '') };
   return page.replace(/{{(title|account|content)}}/g, (_, name) => slots[name]);
 }
 
@@ -28,15 +29,24 @@ export function emailPage(user,message='') {
     <div><button name="action" value="confirm">Подтвердить почту</button></div></form>` : ''}</section>`,user);
 }
 
-export function resetPage(localTest, message='') {
-  return layout('Новый пароль', `<section class="card"><h1>Новый пароль</h1>
-    ${localTest ? '' : '<p>Получите у администратора одноразовый код. Он действует 30 минут.</p>'}
-    ${errorText(message)}<form method="post" class="fields">
-    ${localTest ? '<label>Почта или телефон аккаунта<input name="login" autocomplete="username" required></label>'
-      : '<label>Код восстановления<input name="code" autocomplete="one-time-code" required></label>'}
-    <label>Новый пароль<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
-    ${localTest ? '<label>Повторите новый пароль<input type="password" name="repeat" autocomplete="new-password" minlength="10" maxlength="128" required></label>' : ''}
-    <button>Сохранить пароль</button></form><a href="/">Вернуться ко входу</a></section>`);
+export function resetPage(localTest, message='', step='login') {
+  const request = !localTest && step==='login';
+  const login = '<label>Введите свой логин<input name="login" maxlength="254" autocomplete="username" required></label><small>Почта name@example.ru или телефон +7 900 000-00-00 либо 8 900 000-00-00.</small>';
+  const code = '<label>Код восстановления<input name="code" maxlength="64" autocomplete="one-time-code" required></label>';
+  return layout('Восстановление пароля', `<section class="card recovery"><h1>Восстановление пароля</h1>
+    ${errorText(message)}
+    ${!localTest && step==='code' ? '<p>Если для этого логина доступна почта, проверьте входящие и спам. Код из письма действует 15 минут.</p>' : ''}
+    <form method="post" class="fields">
+    ${localTest || request ? login : code}
+    ${request ? '<button name="action" value="request">Получить код</button>' : `
+      <label>Новый пароль<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
+      <label>Повторите новый пароль<input type="password" name="repeat" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+      <button>Сохранить пароль</button>`}
+    </form>
+    ${request ? '<details><summary>Не помню логин</summary><p>Проверьте адрес или номер, с которым регистрировались. Если найти логин не удалось, обратитесь в ИТ-службу центра.</p></details>' : ''}
+    ${localTest ? '' : '<p>Если вы входили по телефону, код придёт на привязанную почту. Без неё получите код в ИТ-службе после проверки личности. После входа привяжите почту в профиле.</p>'}
+    ${request ? '<a class="switch" href="/reset-password?step=code">У меня уже есть код</a>' : localTest ? '' : '<a class="switch" href="/reset-password">Проверить логин или запросить код повторно</a>'}
+    <a class="switch" href="/">Вернуться ко входу</a></section>`);
 }
 
 export const roles = {teacher: 'Преподаватель', technician: 'Системный администратор', admin: 'Главный администратор'};

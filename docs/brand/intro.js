@@ -1,5 +1,21 @@
 (() => {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const toggle = document.querySelector('.motion');
+  let preference;
+  try { preference = localStorage.getItem('prioritet-motion'); } catch {}
+  function updateMotion() {
+    const enabled = preference ? preference === 'on' : !reducedMotion.matches;
+    document.documentElement.dataset.motion = enabled ? 'on' : 'off';
+    toggle?.setAttribute('aria-checked', String(enabled));
+  }
+  updateMotion();
+  reducedMotion.addEventListener('change', updateMotion);
+  toggle?.addEventListener('click', () => {
+    preference = document.documentElement.dataset.motion === 'on' ? 'off' : 'on';
+    updateMotion();
+    try { localStorage.setItem('prioritet-motion', preference); } catch {}
+  });
+  if (preference === 'off') return;
   const script = document.currentScript;
   if (reducedMotion.matches || !script || !window.HTMLDialogElement || !Element.prototype.animate) return;
 
