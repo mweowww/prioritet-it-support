@@ -10,57 +10,57 @@ export function avatar(user) {
 }
 export function layout(title, content, user) {
   const incomplete=user && (!user.first_name || !user.last_name || !user.notification_email || !user.login);
-  const hint=incomplete?'Личный кабинет — заполните обязательные поля или подтвердите почту':'Личный кабинет';
+  const hint=incomplete?'Личный кабинет — заполните обязательные поля ':'Личный кабинет';
   const account = user ? `<form class="account" method="post" action="/logout"><a class="profile-avatar nav-avatar" href="/account" title="${hint}" aria-label="${hint}">${avatar(user)}${incomplete?'<b class="profile-alert" aria-hidden="true">!</b>':''}</a><span>${esc(user.first_name && user.last_name ? user.first_name+' '+user.last_name : user.login)}</span><button class="quiet">Выйти</button></form>` : '';
   const motion = '<button type="button" class="motion" role="switch" aria-checked="true">Движение<span aria-hidden="true"></span></button>';
   const slots = { title: esc(title), content, account: account || (content.includes('class="ribbons"') ? motion : '') };
   return page.replace(/{{(title|account|content)}}/g, (_, name) => slots[name]);
 }
 
-export function emailPage(user,message='') {
-  const suggested=user.pending_email || user.notification_email || (user.login.includes('@') ? user.login : '');
-  return layout('Почтовые уведомления',`<a href="/">В кабинет</a><h1>Почтовые уведомления</h1>
-    <section class="card fields"><h2>${user.notification_email ? 'Изменить почту' : 'Привязать почту'}</h2>
-    ${user.notification_email ? `<p>Уведомления приходят на ${esc(user.notification_email)}.</p>` : ''}
-    ${message ? `<p class="notice" role="status">${esc(message)}</p>` : ''}
-    <form class="fields" method="post"><label>Электронная почта<input type="email" name="email" required autocomplete="email" maxlength="254" value="${esc(suggested)}"></label>
-    <div><button>Отправить код</button></div></form>
-    ${user.awaiting_code ? `<form class="fields" method="post"><label>Код из письма на ${esc(user.pending_email)}<input name="code" required maxlength="12" autocomplete="one-time-code"></label>
-    <div><button name="action" value="confirm">Подтвердить почту</button></div></form>` : ''}</section>`,user);
-}
-
-export function resetPage(localTest, message='') {
-  return layout('Новый пароль', `<section class="card"><h1>Новый пароль</h1>
-    ${localTest ? '' : '<p>Получите у администратора одноразовый код. Он действует 30 минут.</p>'}
-    ${errorText(message)}<form method="post" class="fields">
-    ${localTest ? '<label>Почта или телефон аккаунта<input name="login" autocomplete="username" required></label>'
-      : '<label>Код восстановления<input name="code" autocomplete="one-time-code" required></label>'}
-    <label>Новый пароль<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>
-    ${localTest ? '<label>Повторите новый пароль<input type="password" name="repeat" autocomplete="new-password" minlength="10" maxlength="128" required></label>' : ''}
-    <button>Сохранить пароль</button></form><a href="/">Вернуться ко входу</a></section>`);
-}
-
 export const roles = {teacher: 'Преподаватель', technician: 'Системный администратор', admin: 'Главный администратор'};
+const usernameField = `<label>Логин<input name="login" required minlength="3" maxlength="32" autocomplete="username" placeholder="petrpetrov48"></label>
+  <small>От 3 до 32 символов. Начните с латинской буквы. Можно добавлять цифры, точку, дефис и подчёркивание.</small>`;
+const emailField = '<label>Электронная почта<input type="email" name="email" autocomplete="email" maxlength="254" required></label>';
+const identifier = '<label>Почта или логин<input name="login" autocomplete="username" maxlength="254" required></label>';
+const passwordField = '<label>Новый пароль<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label>';
 
-export function authPage(register, message = '', login = '', role = 'teacher', method = 'email') {
-  const choices = Object.entries(roles).map(([key, label]) =>
-    `<a href="/?role=${key}" ${role === key ? 'aria-current="page"' : ''}>${label}</a>`).join('');
-  const titles = {teacher: 'Регистрация преподавателя', technician: 'Регистрация системного администратора', admin: 'Регистрация главного администратора'};
-  const title = register ? titles[role] : 'Вход в кабинет';
-  return layout(title, `<div class="auth"><div class="intro"><h1>Единая служба<br>ИТ-поддержки</h1><p>Войдите, чтобы подать заявку или продолжить работу с обращениями.</p><div class="ribbons" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
-  <section class="card"><h2>${title}</h2>${register ? '' : `<nav class="roles" aria-label="Выбор должности">${choices}</nav>`}${errorText(message)}
-  <form class="fields" method="post" action="${register ? '/register' : '/login'}">
-  <input type="hidden" name="role" value="${esc(role)}">
-  ${register ? `<nav class="roles" aria-label="Способ регистрации">${[['email','По почте'],['phone','По телефону']].map(([key,text]) =>
-    `<a href="/register?role=${role}&amp;method=${key}" ${key===method ? 'aria-current="page"' : ''}>${text}</a>`).join('')}</nav>
-    <label>Имя<input name="first_name" autocomplete="given-name" required maxlength="80"></label><label>Фамилия<input name="last_name" autocomplete="family-name" required maxlength="80"></label>
-    <input type="hidden" name="method" value="${method==='phone' ? 'phone' : 'email'}">` : ''}
-  <label>${register ? (method==='phone' ? 'Номер телефона с кодом страны' : 'Электронная почта') : 'Рабочая почта или телефон'}<input name="login" type="${register ? method==='phone' ? 'tel' : 'email' : 'text'}" autocomplete="${register ? method==='phone' ? 'tel' : 'email' : 'username'}" maxlength="254" required value="${esc(login)}"></label>
-  <label>Пароль<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" ${register ? 'minlength="10"' : ''} maxlength="128" required></label>
-  ${register ? '<small>Используйте не менее 10 символов.</small>' : ''}
-  <button>${register ? 'Создать аккаунт' : 'Войти'}</button></form>
-  ${register ? '' : '<a class="switch" href="/reset-password">Забыли пароль?</a>'}
-  <a class="switch" href="${register ? '/' : '/register'}?role=${role}">${register ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться'}</a></section></div>`);
+export function accessPage(purpose, role, message='', challenge='', previousEmail='') {
+  const title = {register:'Подтверждение почты',login:'Вход по коду',reset:'Восстановление пароля',upgrade:'Обновление аккаунта'}[purpose];
+  let body = identifier + '<button>Получить код</button>';
+  if (purpose==='upgrade') body = '<p>Выберите логин и подтвердите почту для дальнейшего входа. Ваши заявки сохранятся.</p>'+usernameField+
+    (previousEmail ? `<label>Ваша почта<input name="email" type="email" readonly value="${esc(previousEmail)}"></label>` : emailField)+'<button>Получить код</button>';
+  if (challenge) {
+    body = `<input type="hidden" name="challenge" value="${esc(challenge)}">
+      <p>Введите 8 цифр из письма. Код действует 15 минут. Если письмо не пришло, проверьте папку «Спам», должность и логин.</p>
+      <label>Код из письма<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required></label>
+      ${purpose==='reset'?passwordField+'<label>Повторите пароль<input name="repeat" type="password" autocomplete="new-password" required></label>':''}
+      <button>${purpose==='reset'?'Сохранить пароль':'Подтвердить'}</button>`;
+  }
+  const back={register:'/register?role='+role,login:'/?method=code&role='+role,reset:'/reset-password?role='+role,upgrade:'/upgrade'}[purpose];
+  return layout(title,`<section class="card access"><h1>${title}</h1>${errorText(message)}
+    <form class="fields" method="post" action="/${purpose==='reset'?'reset-password':purpose}">
+      <input type="hidden" name="role" value="${role}">${body}</form>
+    ${challenge? `<a class="switch" href="${back}">Начать заново</a>`:''}
+    ${purpose==='upgrade'?'<form method="post" action="/logout"><button class="quiet">Выйти</button></form>':`<a class="switch" href="/?role=${role}">Вернуться ко входу</a>`}</section>`);
+}
+
+export function authPage(register, message='', role='teacher', method='password') {
+  const byCode=method==='code';
+  const choices=Object.entries(roles).map(([key,label])=>
+    `<a href="/?role=${key}&amp;method=${method}" ${role===key?'aria-current="page"':''}>${label}</a>`).join('');
+  const title=register?'Регистрация · '+roles[role]:'Вход в кабинет';
+  return layout(title,`<div class="auth"><div class="intro"><h1>Единая служба<br>ИТ-поддержки</h1><p>Войдите, чтобы подать заявку или продолжить работу с обращениями.</p><div class="ribbons" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
+  <section class="card"><h2>${title}</h2>${register?'':`<nav class="roles" aria-label="Выбор должности">${choices}</nav>
+    <nav class="roles" aria-label="Способ входа"><a href="/?role=${role}" ${byCode?'':'aria-current="page"'}>По паролю</a>
+    <a href="/?role=${role}&amp;method=code" ${byCode?'aria-current="page"':''}>По коду из письма</a></nav>`}${errorText(message)}
+  <form class="fields" method="post" action="${register?'/register':'/login'}">
+    <input type="hidden" name="role" value="${role}">
+    ${register?`<label>Имя<input name="first_name" autocomplete="given-name" required maxlength="80"></label>
+    <label>Фамилия<input name="last_name" autocomplete="family-name" required maxlength="80"></label>${usernameField}${emailField}${passwordField}<small>Не менее 10 символов.</small>`:identifier}
+    ${register||byCode?'':'<label>Пароль<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>'}
+    <button name="method" value="${method}">${register||byCode?'Получить код':'Войти'}</button></form>
+    ${register?'':`<a class="switch" href="/reset-password?role=${role}">Забыли пароль?</a>`}
+    <a class="switch" href="${register?'/':'/register'}?role=${role}">${register?'Уже есть аккаунт? Войти':'Нет аккаунта? Зарегистрироваться'}</a></section></div>`);
 }
 
 export function dashboard(user, tickets, created) {

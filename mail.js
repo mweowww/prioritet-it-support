@@ -1,4 +1,3 @@
-import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { db } from './db.js';
@@ -9,7 +8,7 @@ const apiKey = settings.UNISENDER_API_KEY;
 const from = settings.MAIL_FROM;
 export const mailReady = Boolean(apiKey && from);
 const origin = settings.PUBLIC_ORIGIN || settings.RENDER_EXTERNAL_URL || 'http://127.0.0.1:' + (settings.PORT || 3000);
-const digest = value => createHash('sha256').update(value).digest('hex');
+
 
 export async function deliver(id, email, subject, text) {
   const res = await fetch('https://goapi.unisender.ru/ru/transactional/api/v1/email/send.json', {
@@ -21,29 +20,6 @@ export async function deliver(id, email, subject, text) {
   const result = await res.json();
   if (result.code === 1573) return; // Провайдер уже зарегистрировал этот ключ.
   if (!res.ok || result.status !== 'success' || result.failed_emails?.[email]) throw Error('provider '+(result.code || res.status));
-}
-
-export async function requestConfirmation(id,email) {
-  if (!mailReady) return 'Сейчас отправка недоступна. Попробуйте позже или обратитесь в ИТ-службу.';
-  const code = randomBytes(6).toString('hex');
-  const hash = digest(code);
-  const updated = await db.query(`UPDATE staff SET pending_email=$2,email_code_hash=$3,email_requested_at=now()
-    WHERE id=$1 AND state<>'deleted' AND (email_requested_at IS NULL OR email_requested_at < now()-interval '1 minute')`,[id,email,hash]);
-  if (!updated.rowCount) return 'Повторный код можно запросить через минуту.';
-  try {
-    await deliver(randomUUID(),email,'Подтверждение почты · Приоритет','Код: '+code+'\nВведите его в личном кабинете в течение 30 минут.');
-    return 'Код отправлен. Проверьте почту и папку «Спам».';
-  } catch {
-    await db.query('UPDATE staff SET email_code_hash=NULL WHERE id=$1 AND email_code_hash=$2',[id,hash]);
-    return 'Не удалось отправить код. Повторите попытку через минуту.';
-  }
-}
-
-export async function confirmEmail(id, code) {
-  const result = await db.query(`UPDATE staff SET notification_email=pending_email,pending_email=NULL,
-    email_code_hash=NULL,email_requested_at=NULL WHERE id=$1 AND state<>'deleted'
-    AND email_code_hash=$2 AND email_requested_at>now()-interval '30 minutes'`,[id,digest(code.trim().toLowerCase())]);
-  return result.rowCount ? 'Почта подтверждена. Уведомления включены.' : 'Код неверный или устарел.';
 }
 
 let running=false, again=false, timer;

@@ -95,6 +95,10 @@ export async function initialize() {
       await client.query(readFileSync(new URL('./sql/007-comment-visibility.sql',import.meta.url),'utf8'));
       await client.query('INSERT INTO schema_migrations(version) VALUES (7)');
     }
+    if (!(await client.query('SELECT 1 FROM schema_migrations WHERE version=8')).rowCount) {
+      await client.query(readFileSync(new URL('./sql/008-access.sql',import.meta.url),'utf8'));
+      await client.query('INSERT INTO schema_migrations(version) VALUES (8)');
+    }
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

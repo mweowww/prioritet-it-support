@@ -12,8 +12,8 @@ if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/u.test(login) || login.length > 254) {
     const salt = randomBytes(16).toString('hex');
     const password = randomBytes(18).toString('base64url');
     const hash = scryptSync(password, salt, 64).toString('hex');
-    const result = await db.query(`INSERT INTO staff(login,salt,password_hash,role)
-      VALUES ($1,$2,$3,$4) ON CONFLICT(login) DO NOTHING`, [login,salt,hash,admin ? 'admin' : 'technician']);
+    const result = await db.query(`INSERT INTO staff(login,salt,password_hash,role,access_email)
+      VALUES ($1,$2,$3,$4,$1) ON CONFLICT DO NOTHING`, [login,salt,hash,admin ? 'admin' : 'technician']);
     if (result.rowCount) console.log('Логин:', login, '\nПароль:', password);
     else { console.error('Этот логин уже занят. Выберите другой.'); process.exitCode = 1; }
   } finally {

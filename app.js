@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
+import { authenticate, validLogin } from './access.js';
 import { db, initialize, catalogs, localDatabase } from './db.js';
-import { authPage, resetPage, dashboard, ticketPage, roles, layout } from './views.js';
+import { authPage, accessPage, dashboard, ticketPage, roles, layout } from './views.js';
 
-import { mailReady, wakeMailer } from './mail.js';
+import { wakeMailer } from './mail.js';
 import { account } from './profile.js';
 import { adminHome, teamProfile } from './admin.js';
 import { showQueue, ticketWorkflow, queueRevision } from './workflow.js';
@@ -15,7 +15,7 @@ if (publicOrigin && (publicOrigin.protocol !== 'https:' || publicOrigin.href !==
   throw new Error('PUBLIC_ORIGIN должен содержать только HTTPS-адрес сайта.');
 }
 const sessionFlags = 'Path=/; HttpOnly; SameSite=Lax' + (publicOrigin ? '; Secure' : '');
-const deriveKey = promisify(scrypt);
+
 const css = await readFile(new URL('./public/style.css', import.meta.url));
 const profileScript = await readFile(new URL('./public/profile.js', import.meta.url));
 const queueScript = await readFile(new URL('./public/queue.js', import.meta.url));
@@ -28,12 +28,6 @@ for (const [name, type] of [
   brandAssets.set('/brand/' + name, { content, type });
 }
 const digest = input => createHash('sha256').update(input).digest('hex');
-
-function normalizeLogin(raw) {
-  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/u.test(raw) && raw.length <= 254) return raw.toLowerCase();
-  const phone = raw.replace(/[\s()-]/g, '').replace(/^8(?=\d{10}$)/, '+7');
-  return /^\+[1-9]\d{7,14}$/.test(phone) ? phone : '';
-}
 
 async function fields(request) {
   if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return null;
@@ -78,33 +72,28 @@ async function handle(req, res) {
   if (!post && path === '/queue.js') return send(200,queueScript,'text/javascript; charset=utf-8');
   if (!post && path === '/profile.js') return send(200,profileScript,'text/javascript; charset=utf-8');
   const key = /(?:^|;\s*)session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
-  const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state,s.first_name,s.last_name,length(s.avatar)>0 AS has_photo,s.department,s.notification_email,s.pending_email,s.email_code_hash IS NOT NULL AS awaiting_code FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
+  const user = key && (await db.query('SELECT s.id, s.login, s.role, s.state,s.first_name,s.last_name,length(s.avatar)>0 AS has_photo,s.department,s.notification_email,s.access_email FROM staff s JOIN sessions x ON x.staff_id=s.id WHERE x.token_hash=$1 AND x.expires_at>now() AND s.state<>\'deleted\'', [digest(key)])).rows[0];
 
-  if (path === '/reset-password') {
-    const page = message => resetPage(localTest, message);
-    if (!post) return send(200,page());
-    const form = await fields(req);
-    const password = form?.password || '';
-    if (password.length < 10 || password.length > 128) return send(422,page('Введите пароль длиной от 10 до 128 символов.'));
-    if (localTest && password !== form.repeat) return send(422,page('Пароли не совпадают.'));
-    const identifier = localTest ? normalizeLogin((form.login || '').trim()) : digest((form.code || '').trim());
-    const match = localTest ? 'login=$1' : 'reset_digest=$1 AND reset_until>now()';
-    const valid = match + " AND state<>'deleted'";
-    const invalid = () => send(422,page(localTest ? 'Аккаунт с таким логином не найден.' : 'Код неверен или истёк.'));
-    if (!(await db.query('SELECT 1 FROM staff WHERE '+valid,[identifier])).rowCount) return invalid();
-    const salt = randomBytes(16).toString('hex');
-    const hash = (await deriveKey(password,salt,64)).toString('hex');
-    const result = await db.query(`WITH changed AS (UPDATE staff SET salt=$2,password_hash=$3,
-      reset_digest=NULL,reset_until=NULL WHERE ${valid} RETURNING id),
-      revoked AS (DELETE FROM sessions USING changed WHERE staff_id=changed.id)
-      SELECT id FROM changed`,[identifier,salt,hash]);
-    if (!result.rowCount) return invalid();
-    return send(200,layout('Пароль изменён','<section class="card"><h1>Пароль изменён</h1><a href="/">Войти с новым паролем</a></section>'));
+  const role = endpoint.searchParams.get('role');
+  const selectedRole = Object.hasOwn(roles,role) ? role : 'teacher';
+  if (user && path!=='/logout' && (!validLogin(user.login) || !user.access_email || !user.notification_email)) {
+    if (path!=='/upgrade') return redirect('/upgrade');
+    if (!post) return send(200,accessPage('upgrade',user.role,'','',user.access_email));
+    const form=await fields(req);
+    if (!form) return send(400,'Проверьте форму.');
+    return authenticate({purpose:'upgrade',form,user,localTest,send,redirect,res,sessionFlags});
+  }
+  if (path==='/upgrade') return redirect('/');
+  if (path==='/reset-password') {
+    if (!post) return send(200,accessPage('reset',selectedRole));
+    const form=await fields(req);
+    if (!form) return send(400,'Проверьте форму.');
+    return authenticate({purpose:'reset',form,user,localTest,send,redirect,res,sessionFlags});
   }
   if (path === '/account/email') return redirect('/account');
   if (path === '/account') {
     if (!user) return redirect('/');
-    return account({id:user.id,post,fields,req,send,normalizeLogin});
+    return account({id:user.id,post,fields,req,send});
   }
   if (!post && path === '/account/photo') {
     if (!user) return redirect('/');
@@ -129,8 +118,7 @@ async function handle(req, res) {
   }
   if (!post && path === '/') {
     if (!user) {
-      const role = endpoint.searchParams.get('role');
-      return send(200, authPage(false, '', '', Object.hasOwn(roles, role) ? role : 'teacher'));
+      return send(200, authPage(false, '', selectedRole,endpoint.searchParams.get('method')==='code'?'code':'password'));
     }
     if (user.role === 'admin') return send(200, await adminHome(user));
     if (user.role === 'technician') return send(200, await showQueue(user,endpoint.searchParams));
@@ -152,7 +140,7 @@ async function handle(req, res) {
     if (role !== 'teacher' && !localTest) {
       return send(200, layout('Регистрация', `<section class="card"><h1>${roles[role]}</h1><p>Для регистрации обратитесь в ИТ-службу центра.</p><a class="switch" href="/?role=${role}">Уже есть аккаунт? Войти</a></section>`));
     }
-    return send(200, authPage(true, '', '', role, endpoint.searchParams.get('method')==='phone' ? 'phone' : 'email'));
+    return send(200, authPage(true, '', role));
   }
   if (!post && path === '/tickets/new') return user ? send(200, ticketPage(user, await catalogs(), {department:user.department})) : redirect('/');
   if (!post || !['/register','/login','/logout','/tickets'].includes(path)) return send(404, 'Страница не найдена');
@@ -177,42 +165,7 @@ async function handle(req, res) {
     return redirect('/?created=' + result.rows[0].id);
   }
   if (user) return redirect('/');
-  const register = path === '/register';
-  const role = form.role ?? 'teacher';
-  if (!Object.hasOwn(roles, role) || (register && role !== 'teacher' && !localTest)) return send(422, 'Недопустимая должность.');
-  const rawLogin = form.login?.trim() || '';
-  const login = normalizeLogin(rawLogin);
-  const method=form.method ?? (login.startsWith('+') ? 'phone' : 'email');
-  if (register && !((method==='email' && login.includes('@')) || (method==='phone' && login.startsWith('+')))) {
-    return send(422,authPage(true,'Проверьте выбранный способ регистрации и введённые данные.',rawLogin,role,method));
-  }
-  const password = form.password || '';
-  if (!login || !password || password.length > 128 || (register && password.length < 10)) {
-    return send(422, authPage(register, 'Введите рабочую почту или телефон с кодом страны и пароль' + (register ? ' длиной от 10 до 128 символов.' : '.'), rawLogin, role,method));
-  }
-  let id;
-  if (register) {
-    const names = [form.first_name,form.last_name].map(v=>(v||'').trim());
-    if (names.some(v=>!v || v.length>80)) return send(422,authPage(true,'Введите имя и фамилию.',rawLogin,role,method));
-    const salt = randomBytes(16).toString('hex');
-    const hash = await deriveKey(password, salt, 64);
-    const result = await db.query('INSERT INTO staff(login,salt,password_hash,role,first_name,last_name) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(login) DO NOTHING RETURNING id', [login,salt,hash.toString('hex'),role,...names]);
-    if (!result.rowCount) return send(409, authPage(true, 'Этот аккаунт уже зарегистрирован. Перейдите ко входу.', rawLogin, role,method));
-    id = result.rows[0].id;
-  } else {
-    const record = (await db.query('SELECT * FROM staff WHERE login=$1',[login])).rows[0];
-    const hash = await deriveKey(password, record?.salt || 'local-fallback', 64);
-    if (!record || record.state === 'deleted' || (form.role !== undefined && record.role !== role) || !timingSafeEqual(hash, Buffer.from(record.password_hash, 'hex'))) return send(401, authPage(false, 'Проверьте должность, логин и пароль.', rawLogin, role));
-    id = record.id;
-  }
-  const token = randomBytes(32).toString('hex');
-  await db.query("INSERT INTO sessions(token_hash,staff_id,expires_at) VALUES($1,$2,now()+interval '8 hours')",[digest(token),id]);
-  res.setHeader('Set-Cookie', `session=${token}; ${sessionFlags}; Max-Age=28800`);
-  if (register && login.includes('@')) {
-    if (mailReady) return account({id,post:true,fields:async()=>({action:'email',value:login}),req,send,normalizeLogin});
-    return redirect('/account');
-  }
-  redirect('/');
+  return authenticate({purpose:path.slice(1),form,user,localTest,send,redirect,res,sessionFlags});
 }
 
 export async function createHandler() {

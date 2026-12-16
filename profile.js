@@ -2,6 +2,7 @@ import {randomBytes,randomUUID,createHash,scrypt} from 'node:crypto';
 import {promisify} from 'node:util';
 import {db,catalogs} from './db.js';
 import {layout,esc,roles,avatar} from './views.js';
+import {validLogin,validEmail} from './access.js';
 import {deliver} from './mail.js';
 
 const derive=promisify(scrypt);
@@ -20,7 +21,7 @@ function contact(label,action,value){
   return `<form class="fields contact-form" action="/account" method="post"><input type="hidden" name="action" value="${action}"><div class="profile-row"><label for="p-${action}">${label} <span class="star">*</span></label><div class="outlined">${displayed(password?'••••••••':value)}<input hidden id="p-${action}" name="${field}" value="${esc(password?'':value)}" placeholder="${password?'••••••••':'Не указано'}" readonly required type="${password?'password':action==='email'?'email':'text'}" maxlength="${password?128:254}" ${password?'minlength="10" autocomplete="new-password"':''}>${password?'<button hidden type="button" data-eye aria-label="Показать вводимый пароль">👁</button>':''}${pencil(field,label)}</div></div><div hidden data-actions>${password?input('Повторите пароль','repeat','','type="password" disabled required autocomplete="new-password"'):''}<button>Получить код</button></div></form>`;
 }
 function profilePage(u,deps,msg){
-  const contacts=u.notification_email|| (u.login.includes('@')?u.login:'');
+  const contacts=u.notification_email;
   const personal=`<div class="photo-tools"><button type="button" class="profile-avatar photo-picker" aria-label="Выбрать фотографию" title="Выбрать фотографию">${avatar(u)}<canvas hidden width="144" height="144"></canvas></button><input id="photo-file" type="file" hidden accept="image/png,image/jpeg,image/webp"><input type="hidden" name="avatar">${u.has_photo?'<label><input type="checkbox" name="remove"> Удалить фото</label>':''}</div>
     <div class="profile-row"><span>Должность</span><div class="outlined role-value">${esc(roles[u.role])}</div></div>
     ${row('Имя','first_name',u.first_name,'maxlength="80"',true)}${row('Фамилия','last_name',u.last_name,'maxlength="80"',true)}${row('Отчество','middle_name',u.middle_name,'maxlength="80"')}${row('Дата рождения','birthday',u.birth,'data-date')}${row('Подразделение','department',u.department,'list="profile-departments" maxlength="100"')}<datalist id="profile-departments">${deps.map(d=>`<option value="${esc(d)}"></option>`).join('')}</datalist>`;
@@ -28,11 +29,11 @@ function profilePage(u,deps,msg){
   const check=pending?form('confirm',input('Код из письма','code','','required autocomplete="one-time-code"')+(pending.second?input('Код на новый адрес','second','','required'):'') ,'Подтвердить изменение'):'';
   return layout('Личный кабинет',`<a href="/">К заявкам</a><h1>Личный кабинет</h1>${msg?`<p class="notice" role="status">${esc(msg)}</p>`:''}
     <section class="card fields"><h2>Профиль</h2><small>* Обязательные поля</small>${form('personal',personal)}</section>
-    <section class="card fields"><h2>Вход и контакты</h2>${contact('Логин','login',u.login)}${contact('Почта','email',contacts)}${u.notification_email?'':'<small>Для получения уведомлений подтвердите почту.</small>'}${contact('Пароль','password','')}
+    <section class="card fields"><h2>Вход и контакты</h2>${contact('Логин','login',u.login)}${contact('Почта','email',contacts)}${contact('Пароль','password','')}
     ${check}</section><section class="card fields"><h2>Настройки рассылки</h2>${form('preferences',Object.entries(choices[u.role]).map(([k,label])=>`<label><input type="checkbox" name="${k}" ${u.muted.includes(k)?'':'checked'}> ${label}</label>`).join(''))}</section><script src="/profile.js" defer></script>`,u);
 }
 
-export async function account({id,post,fields,req,send,normalizeLogin}){
+export async function account({id,post,fields,req,send}){
   const read=async()=> (await db.query("SELECT id,login,role,notification_email,first_name,last_name,middle_name,department,birthday::text AS birth,avatar<>'' AS has_photo,muted,CASE WHEN change_time>now()-interval '30 minutes' THEN profile_change END AS profile_change FROM staff WHERE id=$1",[id])).rows[0];
   const u=await read(),{departments}=await catalogs();
   const reply=async(msg='',status=200)=>send(status,profilePage(await read(),departments,msg));
@@ -55,7 +56,7 @@ export async function account({id,post,fields,req,send,normalizeLogin}){
     const c=u.profile_change;
     if(!c||digest((f.code||'').trim())!==c.hash||(c.second&&digest((f.second||'').trim())!==c.second))return reply('Проверьте код или запросите новый.',422);
     try{
-      const changed=await db.query(`WITH updated AS (UPDATE staff SET login=coalesce($3,login),notification_email=coalesce($4,notification_email),
+      const changed=await db.query(`WITH updated AS (UPDATE staff SET login=coalesce($3,login),notification_email=coalesce($4,notification_email),access_email=coalesce($4,access_email),
         salt=coalesce($5,salt),password_hash=coalesce($6,password_hash),profile_change=NULL,change_time=NULL,email_code_hash=NULL,pending_email=NULL,
         reset_digest=NULL,reset_until=NULL WHERE id=$1 AND profile_change->>'hash'=$2 AND change_time>now()-interval '30 minutes' RETURNING id),
         revoked AS (DELETE FROM sessions USING updated WHERE staff_id=updated.id AND $7)
@@ -63,22 +64,25 @@ export async function account({id,post,fields,req,send,normalizeLogin}){
       if(!changed.rowCount)return reply('Код устарел.',422);
       if((c.login && c.login!==u.login)||c.password_hash)return send(200,layout('Данные изменены','<h1>Данные изменены</h1><a href="/">Войти снова</a>'));
       return reply('Почта подтверждена.');
-    }catch(e){if(e.code==='23505')return reply('Этот логин уже занят.',409);throw e;}
+    }catch(e){if(e.code==='23505')return reply('Логин или почта уже заняты.',409);throw e;}
   }
   if(!['email','login','password'].includes(f.action))return reply('Неизвестное действие.',400);
-  const old=u.notification_email||(u.login.includes('@')?u.login:'');
+  const old=u.notification_email;
   const code=randomBytes(6).toString('hex'), c={hash:digest(code)};
   if(f.action==='password'){
-    if(!old)return reply('Сначала привяжите почту.',422);
+    if(!old)return reply('Завершите обновление аккаунта.',422);
     if(!f.password||f.password.length<10||f.password.length>128||f.password!==f.repeat)return reply('Введите два одинаковых пароля длиной от 10 до 128 символов.',422);
     c.salt=randomBytes(16).toString('hex');c.password_hash=(await derive(f.password,c.salt,64)).toString('hex');
   }else{
-    const v=normalizeLogin((f.value||'').trim());
-    if(!v||(f.action==='email'&&!v.includes('@')))return reply('Проверьте введённый адрес или номер.',422);
-    if(f.action==='login'&&!old)return reply('Сначала привяжите почту.',422);
-    if(f.action==='login'||u.login.includes('@')) c.login=v;
-    if(v.includes('@'))c.email=v;
-    if(c.login&&c.login!==u.login&&(await db.query('SELECT 1 FROM staff WHERE login=$1',[c.login])).rowCount)return reply('Этот логин уже занят.',409);
+    const v=(f.value||'').trim().toLowerCase();
+    if(f.action==='login'){
+      if(!validLogin(v))return reply('Логин начинается с латинской буквы и содержит от 3 до 32 символов.',422);
+      c.login=v;
+    }else{
+      if(!validEmail(v) || v===old)return reply('Введите новый адрес электронной почты.',422);
+      c.email=v;
+    }
+    if(c.login&&c.login!==u.login&&(await db.query('SELECT 1 FROM staff WHERE login=$1',[c.login])).rowCount)return reply('Логин или почта уже заняты.',409);
   }
   const second=old&&c.email&&old!==c.email?randomBytes(6).toString('hex'):null;
   if(second)c.second=digest(second);
