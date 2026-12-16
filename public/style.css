@@ -13,7 +13,7 @@ label { font-weight: 620; font-size: .95rem; }
 input, select, textarea { width: 100%; min-width: 0; padding: .75rem .85rem; border: 1px solid #aaa0af; border-radius: .55rem; background: #fff; color: var(--ink); font: inherit; font-weight: 400; }
 input::placeholder, textarea::placeholder { color: #746c78; }
 textarea { resize: vertical; }
-.switch { display: block; width:fit-content; max-width:100%; margin-top: 1.2rem; font-weight: 600; }
+.switch { display: inline-block; margin-top: 1.2rem; font-weight: 600; }
 .row, .account, summary, .badges { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem 1rem; }
 .row, summary { justify-content: space-between; }
 .row { margin: .4rem 0 1.7rem; }
@@ -116,17 +116,3 @@ button.photo-picker {width:88px;height:88px;border-radius:50%;padding:0;backgrou
 .note-actions {justify-content:flex-end;gap:.75rem}
 .hide-comment input {width:1rem;height:1rem}
 .note-actions button {padding:.35rem .65rem;font-size:.85rem}
-
-.recovery {max-width:36rem;margin:auto}
-.recovery h1 {font-size:clamp(1.55rem,4vw,2.2rem);overflow-wrap:anywhere}
-.recovery summary {margin-top:1.25rem;color:var(--purple);cursor:pointer}
-.bar:has(.motion) {gap:.4rem}
-.motion,.motion:hover {margin-left:auto;background:transparent;color:var(--plum);font-size:.875rem;gap:.55rem;padding:.5rem 0}
-.motion span {display:flex;align-items:center;width:42px;height:24px;padding:3px;background:#736d78;border-radius:20px}
-.motion span::after {content:"";width:18px;height:18px;border-radius:50%;background:white}
-.motion[aria-checked=true] span {background:var(--purple);justify-content:flex-end}
-html[data-motion=off] .ribbons i {animation-play-state:paused}
-@media (prefers-reduced-motion:reduce) {
-  html[data-motion=on] .ribbons i {animation:ribbon-drift 7s ease-in-out var(--delay) infinite alternate}
-}
-@media(max-width:380px){.bar:has(.motion) .brand small {display:none}}
