@@ -12,7 +12,8 @@ export function layout(title, content, user) {
   const incomplete=user && (!user.first_name || !user.last_name || !user.notification_email || !user.login);
   const hint=incomplete?'Личный кабинет — заполните обязательные поля или подтвердите почту':'Личный кабинет';
   const account = user ? `<form class="account" method="post" action="/logout"><a class="profile-avatar nav-avatar" href="/account" title="${hint}" aria-label="${hint}">${avatar(user)}${incomplete?'<b class="profile-alert" aria-hidden="true">!</b>':''}</a><span>${esc(user.first_name && user.last_name ? user.first_name+' '+user.last_name : user.login)}</span><button class="quiet">Выйти</button></form>` : '';
-  const slots = { title: esc(title), content, account };
+  const motion = '<button type="button" class="motion" role="switch" aria-checked="true">Движение<span aria-hidden="true"></span></button>';
+  const slots = { title: esc(title), content, account: account || (content.includes('class="ribbons"') ? motion : '') };
   return page.replace(/{{(title|account|content)}}/g, (_, name) => slots[name]);
 }
 
